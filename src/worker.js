@@ -8,11 +8,30 @@ const PASS_REQ = ['authorization', 'content-type', 'accept', 'version', 'file-co
 const PASS_RES = ['content-type', 'reason', 'x-total-count'];
 
 export default {
-  async fetch(req) {
+  async fetch(req, env = {}) {
     const url = new URL(req.url);
+    if (env.SITE_PASSWORD) {
+      const gate = await guard(req, url, env.SITE_PASSWORD);
+      if (gate) return gate;
+    }
     return route(req, url);
   },
 };
+
+// Optional password gate: set the SITE_PASSWORD secret to lock the whole deployment (cookie, 30 days).
+async function guard(req, url, pass) {
+  const tok = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sgp:' + pass)))].map((b) => b.toString(16).padStart(2, '0')).join('');
+  if ((req.headers.get('cookie') || '').split(/;\s*/).includes('sgp=' + tok)) return null;
+  let bad = false;
+  if (url.pathname === '/__auth' && req.method === 'POST') {
+    const f = await req.formData().catch(() => null);
+    if (f && f.get('p') === pass) return new Response(null, { status: 303, headers: { location: '/', 'set-cookie': `sgp=${tok}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax` } });
+    bad = true;
+  }
+  if (url.pathname.startsWith('/api/')) return new Response('locked', { status: 401 });
+  if (url.pathname === '/favicon.svg') return null;
+  return new Response(`<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Surge GUI</title><link rel=icon href=/favicon.svg><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:14px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fafafa;color:#0a0a0a}form{display:grid;gap:10px;width:260px}input,button{font:inherit;padding:9px 12px;border-radius:6px;border:1px solid #eaeaea}button{background:#0a0a0a;color:#fff;border-color:#0a0a0a}p{margin:0;color:#e00;font-size:12px}</style><form method=post action=/__auth><b>Surge GUI</b><input type=password name=p placeholder="パスワード" autofocus required>${bad ? '<p>パスワードが違います</p>' : ''}<button>続ける</button></form></html>`, { status: 401, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' } });
+}
 async function route(req, url) {
   {
     if (url.pathname.startsWith('/api/s/')) return relay(req, url);
