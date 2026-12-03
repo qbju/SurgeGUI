@@ -1,0 +1,19 @@
+{
+  "name": "surgegui",
+  "version": "1.0.0",
+  "description": "Web UI for Surge.sh",
+  "private": true,
+  "scripts": {
+    "build": "sh build.sh",
+    "deploy": "sh build.sh && wrangler deploy"
+  },
+  "keywords": [],
+  "author": "",
+  "license": "ISC",
+  "dependencies": {
+    "blakejs": "^1.2.1",
+    "esbuild": "^0.28.2",
+    "prettier": "^3.10.1",
+    "tweetnacl": "^1.0.3"
+  }
+}

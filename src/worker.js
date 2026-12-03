@@ -1,0 +1,102 @@
+// SurgeGUI edge: serves the app and relays /api/s/* to the Surge API (which sends no CORS headers).
+// Nothing is stored here; credentials only pass through.
+import HTML from './index.html.txt';
+import FMT from './fmt.js.txt';
+
+const UPSTREAM = 'https://surge.surge.sh';
+const PASS_REQ = ['authorization', 'content-type', 'accept', 'version', 'file-count', 'project-size', 'carry-ticket', 'argv'];
+const PASS_RES = ['content-type', 'reason', 'x-total-count'];
+
+export default {
+  async fetch(req) {
+    const url = new URL(req.url);
+    return route(req, url);
+  },
+};
+async function route(req, url) {
+  {
+    if (url.pathname.startsWith('/api/s/')) return relay(req, url);
+    if (url.pathname === '/api/copy' && req.method === 'POST') return copy(req);
+    if (url.pathname === '/api/download' && req.method === 'POST') return download(req);
+    if (url.pathname === '/fmt.js') return new Response(FMT, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400' } });
+    if (url.pathname === '/favicon.svg') {
+      return new Response(ICON, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
+    }
+    // New build → tell the browser to drop its cached copy of this origin once (login in localStorage is kept).
+    const fresh = (req.headers.get('cookie') || '').includes('sgv=' + BUILD);
+    return new Response(HTML, {
+      headers: {
+        ...(fresh ? {} : { 'clear-site-data': '"cache"', 'set-cookie': `sgv=${BUILD}; Path=/; Max-Age=31536000; Secure; SameSite=Lax` }),
+        'content-type': 'text/html; charset=utf-8',
+        'cache-control': 'no-store',
+        'x-frame-options': 'DENY',
+        'referrer-policy': 'no-referrer',
+        'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; frame-src https:; frame-ancestors 'none'",
+      },
+    });
+  }
+}
+
+async function relay(req, url) {
+  const path = url.pathname.slice('/api/s'.length) + url.search;
+  const headers = new Headers();
+  for (const k of PASS_REQ) { const v = req.headers.get(k); if (v) headers.set(k, v); }
+  headers.set('user-agent', 'surgegui/0.1');
+  const ip = req.headers.get('cf-connecting-ip'); if (ip) headers.set('x-forwarded-for', ip);
+  const init = { method: req.method, headers, redirect: 'manual' };
+  if (!['GET', 'HEAD'].includes(req.method)) init.body = req.body;
+  let res;
+  try { res = await fetch(UPSTREAM + path, init); }
+  catch (e) { return Response.json({ messages: ['Surge に接続できませんでした'] }, { status: 502 }); }
+  const out = new Headers({ 'cache-control': 'no-store' });
+  for (const k of PASS_RES) { const v = res.headers.get(k); if (v) out.set(k, v); }
+  return new Response(res.body, { status: res.status, headers: out });
+}
+
+// Copy a revision to other domains without the browser: pull (tar.gz) is piped straight into publish.
+async function copy(req) {
+  const auth = req.headers.get('authorization');
+  let j; try { j = await req.json(); } catch { return Response.json({ messages: ['bad request'] }, { status: 400 }); }
+  const ok = d => typeof d === 'string' && /^[a-z0-9.-]+$/.test(d);
+  if (!auth || !ok(j.from) || !/^\d+$/.test(String(j.rev)) || !Array.isArray(j.to) || !j.to.length || !j.to.every(ok)) return Response.json({ messages: ['bad request'] }, { status: 400 });
+  const { readable, writable } = new TransformStream();
+  const w = writable.getWriter(), enc = new TextEncoder();
+  const line = o => w.write(enc.encode(JSON.stringify(o) + '\n'));
+  const base = { authorization: auth, version: '0.58.1', 'user-agent': 'surgegui/0.1' };
+  (async () => {
+    for (const to of j.to) {
+      await line({ type: 'target', domain: to });
+      try {
+        const src = await fetch(`${UPSTREAM}/${j.from}/rev/${j.rev}/pull`, { method: 'POST', headers: { ...base, 'content-type': 'application/json', accept: 'application/gzip' }, body: '{}' });
+        if (!src.ok) { await line({ type: 'copy-error', message: `pull ${src.status}` }); continue; }
+        const dst = await fetch(`${UPSTREAM}/${to}`, { method: 'PUT', body: src.body, headers: { ...base, 'content-type': 'application/gzip', accept: 'application/x-ndjson', 'file-count': String(j.count || 0), 'project-size': String(j.size || 0) } });
+        if (!dst.ok && !(dst.headers.get('content-type') || '').includes('ndjson')) { await line({ type: 'copy-error', message: dst.headers.get('reason') || `publish ${dst.status}` }); await dst.body?.cancel(); continue; }
+        const rd = dst.body.getReader();
+        for (;;) { const { value, done } = await rd.read(); if (done) break; await w.write(value); }
+        await w.write(enc.encode('\n'));
+      } catch (e) { await line({ type: 'copy-error', message: String(e.message || e) }); }
+    }
+    await w.close();
+  })();
+  return new Response(readable, { headers: { 'content-type': 'application/x-ndjson', 'cache-control': 'no-store' } });
+}
+
+async function download(req) {
+  const fd = await req.formData().catch(() => null);
+  const token = fd?.get('token'), d = fd?.get('domain'); let rev = fd?.get('rev') || '';
+  const fail = (m, s = 400) => new Response(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><body style="font:15px system-ui;padding:32px">${m}<p><a href="/">戻る</a>`, { status: s, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  if (!token || !/^[a-z0-9.-]+$/.test(d || '') || (rev && !/^\d+$/.test(rev))) return fail('不正なリクエストです');
+  const h = { authorization: 'Basic ' + btoa('token:' + token), version: '0.58.1', 'user-agent': 'surgegui/0.1' };
+  if (!rev) {
+    const l = await fetch(`${UPSTREAM}/${d}/list`, { headers: h }); if (!l.ok) return fail(`取得できませんでした (${l.status})`, l.status);
+    const arr = await l.json(); rev = String((arr.find(r => r.current) || arr[0] || {}).rev || ''); if (!rev) return fail('デプロイがありません', 404);
+  }
+  const src = await fetch(`${UPSTREAM}/${d}/rev/${rev}/pull`, { method: 'POST', headers: { ...h, 'content-type': 'application/json', accept: 'application/gzip' }, body: '{}' });
+  if (!src.ok) return fail(`取得できませんでした (${src.status})`, src.status);
+  const out = new Headers({ 'content-type': 'application/gzip', 'content-disposition': `attachment; filename="${d}-${rev}.tar.gz"`, 'cache-control': 'no-store' });
+  const len = src.headers.get('content-length'); if (len) out.set('content-length', len);
+  return new Response(src.body, { headers: out });
+}
+
+const BUILD = (() => { let h = 0; for (let i = 0; i < HTML.length; i += 7) h = (h * 31 + HTML.charCodeAt(i)) | 0; return (h >>> 0).toString(36); })();
+const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0a0a0a"/><path d="M9 21.5c2.2 1.7 4.6 2.5 7 2.5 3.6 0 6-1.8 6-4.4 0-2.4-1.7-3.5-5.2-4.3l-1.6-.4c-2-.5-2.7-1-2.7-2 0-1.1 1.1-1.9 2.9-1.9 1.7 0 3.3.6 4.7 1.7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>`;
