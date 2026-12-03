@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 ./build.sh >/dev/null
 rm -rf out && mkdir -p out/dist && cp dist/_worker.js out/dist/_worker.js
 node -e "const s=require('fs').readFileSync('src/worker.js','utf8');require('fs').writeFileSync('out/favicon.svg',s.match(/const ICON = \`([^\`]+)\`/)[1])"
-FILES="README.md wrangler.jsonc package.json package-lock.json .gitignore build.sh build-static.sh deploy.sh src/app.js src/index.html src/worker.js src/fmt.js"
+FILES="README.md LICENSE wrangler.jsonc package.json package-lock.json .gitignore build.sh build-static.sh deploy.sh src/app.js src/index.html src/worker.js src/fmt.js"
 T=$(mktemp -d); mkdir -p $T/surgegui
 for f in $FILES; do mkdir -p "$T/surgegui/$(dirname $f)"; cp "$f" "$T/surgegui/$f"; done
 (cd $T/surgegui && git init -q -b main && git add -A && git -c user.name="Surge GUI" -c user.email="noreply@surgegui.surge.sh" commit -qm "Surge GUI $(date -u +%F)")

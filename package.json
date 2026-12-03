@@ -9,7 +9,7 @@
   },
   "keywords": [],
   "author": "",
-  "license": "ISC",
+  "license": "MIT",
   "dependencies": {
     "blakejs": "^1.2.1",
     "esbuild": "^0.28.2",

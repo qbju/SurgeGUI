@@ -14,3 +14,7 @@ npm run deploy             # Cloudflare Workers (wrangler)
 CF_ACCOUNT_ID=... ./deploy.sh   # Cloudflare Pages via API
 ./build-static.sh          # source distribution (out/)
 ```
+
+## License
+
+MIT
