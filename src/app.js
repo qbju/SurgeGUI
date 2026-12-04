@@ -131,7 +131,7 @@ async function viewLogin() {
     <h1>ログイン</h1>
     <div class="mute">Surge アカウントで続行</div>
     <div class="card pad" id="box"><div class="code-box"><span class="spin"></span></div></div>
-    <div style="margin-top:16px"><button class="btn sm" id="tk" style="border:0;color:var(--mute)">トークンでログイン</button></div>
+    <div class="row" style="margin-top:16px;justify-content:center"><button class="btn sm" id="tk" style="border:0;color:var(--mute)">トークンでログイン</button><button class="btn sm" id="su" style="border:0;color:var(--mute)">アカウントを作成</button></div>
   </div></div>`;
   document.getElementById('tk').onclick = () => {
     loginRun++;
@@ -145,6 +145,7 @@ async function viewLogin() {
       try { await api('/account'); go('/'); route(); } catch (e) { store.auth = null; toast(e.message); }
     };
   };
+  document.getElementById('su').onclick = () => { loginRun++; signupForm(); };
   let s, wait = 10;
   for (;;) {
     try { s = await api('/login/session', { method: 'POST', body: { host: 'Surge GUI' }, auth: false }); break; }
@@ -172,6 +173,34 @@ async function viewLogin() {
     if (r?.status === 'gone') break;
   }
   if (run === loginRun) viewLogin();
+}
+
+// ----- sign up (POST /token with a new email creates the account) -----
+function signupForm() {
+  const box = document.getElementById('box');
+  document.querySelector('.auth h1').textContent = 'アカウントを作成';
+  box.innerHTML = `
+    <form id="sf"><div class="field"><label>メールアドレス</label><input class="input" name="e" type="email" required autocomplete="email"></div>
+    <div class="field"><label>メールアドレス（確認）</label><input class="input" name="e2" type="email" required autocomplete="off"></div>
+    <div class="field"><label>パスワード</label><input class="input" name="p" type="password" required minlength="8" autocomplete="new-password"></div>
+    <div class="field"><label>パスワード（確認）</label><input class="input" name="p2" type="password" required minlength="8" autocomplete="new-password"></div>
+    <p class="mute" style="font-size:12px;margin:0 0 12px">確認メールが届きます。未確認のうちは公開回数に制限があります。</p>
+    <button class="btn pri" style="width:100%">作成</button></form>`;
+  box.querySelector('#sf').onsubmit = async ev => {
+    ev.preventDefault(); const f = new FormData(ev.target);
+    const e = String(f.get('e')).trim().toLowerCase(), p = String(f.get('p'));
+    if (e !== String(f.get('e2')).trim().toLowerCase()) return toast('メールアドレスが一致しません');
+    if (p !== f.get('p2')) return toast('パスワードが一致しません');
+    const b = ev.target.querySelector('button'); b.disabled = true; b.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
+    try {
+      const r = await fetch(API + '/api/s/token', { method: 'POST', headers: { accept: 'application/json', 'content-type': 'application/json', authorization: 'Basic ' + btoa(unescape(encodeURIComponent(e + ':' + p))), 'x-sg-signup': '1' }, body: JSON.stringify({ msg: 'Surge GUI' }) });
+      const t = await r.text(); let d; try { d = JSON.parse(t); } catch { d = null; }
+      if (!r.ok || !d?.token) throw new Error((d && (d.messages?.[0] || d.errors?.[0])) || r.headers.get('reason') || (r.status === 401 ? 'このメールアドレスは登録済みです（パスワードが違います）' : `失敗しました (${r.status})`));
+      store.auth = { email: d.email || e, token: d.token };
+      toast(r.status === 201 ? 'アカウントを作成しました。確認メールを開いてください' : '既存のアカウントにログインしました');
+      go('/'); route();
+    } catch (x) { toast(x.message); b.disabled = false; b.textContent = '作成'; }
+  };
 }
 
 // ----- projects -----
@@ -271,6 +300,8 @@ async function publish(domain, files, onLine) {
   await purge(domain);
   return info;
 }
+// Files of a failed deploy stay here (per target, this tab only) so a retry doesn't need the folder again.
+const held = new Map();
 function deployer(el, domainFixed, done) {
   el.innerHTML = `
     ${domainFixed ? '' : `<div class="field"><label>ドメイン</label><div class="ig"><input class="input mono" id="dom" value="${esc(randName())}" spellcheck="false" autocapitalize="off"><span class="suf mono">.surge.sh</span></div></div>`}
@@ -278,7 +309,10 @@ function deployer(el, domainFixed, done) {
       <input type="file" id="fi" webkitdirectory multiple hidden></div>
     <div id="st" style="margin-top:16px"></div>`;
   const drop = el.querySelector('#drop'), fi = el.querySelector('#fi'), st = el.querySelector('#st');
+  const key = domainFixed || '';
   const run = async files => {
+    if (files?.length) held.set(key, files); else files = held.get(key);
+    if (!files?.length) return;
     let domain = domainFixed || el.querySelector('#dom').value.trim().toLowerCase();
     if (!domainFixed) domain = domain.includes('.') ? domain : domain + '.surge.sh';
     if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) return toast('ドメインが正しくありません');
@@ -297,11 +331,16 @@ function deployer(el, domainFixed, done) {
       }
       pg.style.width = '100%';
       st.innerHTML = `<div class="card pad row" style="justify-content:space-between"><span class="row"><span class="badge ok">● 公開済み</span><a class="mono" href="https://${esc(domain)}" target="_blank" rel="noopener">${esc(domain)}</a></span><a class="btn sm" href="https://${esc(domain)}" target="_blank" rel="noopener">開く ↗</a></div>`;
+      held.delete(key);
       done?.(domain);
     } catch (e) {
-      st.innerHTML = `<div class="card pad" style="border-color:var(--err)"><span class="badge err">失敗</span> <span>${esc(e.message)}</span></div>`;
-    } finally { drop.style.pointerEvents = ''; drop.style.opacity = ''; }
+      st.innerHTML = `<div class="card pad" style="border-color:var(--err)"><div><span class="badge err">失敗</span> <span>${esc(e.message)}</span></div>
+        <div class="row" style="margin-top:12px"><span class="mute" style="font-size:13px">${files.length} ファイルを保持中${domainFixed ? '' : '（ドメインを変えて再試行できます）'}</span><span class="sp"></span><button class="btn sm" id="rc">破棄</button><button class="btn sm pri" id="rt">再試行</button></div></div>`;
+      st.querySelector('#rt').onclick = () => run();
+      st.querySelector('#rc').onclick = () => { held.delete(key); st.innerHTML = ''; };
+    } finally { drop.style.pointerEvents = ''; drop.style.opacity = ''; fi.value = ''; }
   };
+  if (held.get(key)?.length) st.innerHTML = `<div class="card pad row"><span class="mute" style="font-size:13px">前回失敗した ${held.get(key).length} ファイルを保持中</span><span class="sp"></span><button class="btn sm" id="rc">破棄</button><button class="btn sm pri" id="rt">再試行</button></div>`, st.querySelector('#rt').onclick = () => run(), st.querySelector('#rc').onclick = () => { held.delete(key); st.innerHTML = ''; };
   drop.onclick = () => fi.click();
   fi.onchange = () => fi.files.length && run(fromInput(fi.files));
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('hot'); };
@@ -496,13 +535,16 @@ const b64ToBytes = b => Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charC
 const bytesToB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 const fmtParser = p => /\.(html?|vue|css|scss|less|m?js|cjs|jsx|tsx?|json|webmanifest|md|ya?ml|svg)$/i.test(p);
 let fmtP; const loadFmt = () => fmtP ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = API + '/fmt.js'; s.onload = () => res(window.sgFmt); s.onerror = () => { fmtP = null; rej(new Error('読み込み失敗')); }; document.head.appendChild(s); });
+// Unsaved edits (including ones whose publish/commit failed) are kept per site for this tab session.
+const drafts = new Map();
 async function tabFiles(el, d) {
   const link = store.gh ? store.link(d) : null;
   el.innerHTML = '<div class="row"><span class="spin"></span><span class="mute">ファイルを読み込み中</span></div>';
   // F: path -> { data?, sha?, orig?, text?, del?, isNew? }
-  const F = new Map();
-  let headSha = null;
-  if (link) {
+  const draft = drafts.get(d);
+  const F = draft && draft.link === (link ? link.repo + '#' + link.branch : '') ? draft.F : new Map();
+  let headSha = F.size ? draft.headSha : null;
+  if (F.size) {} else if (link) {
     const ref = await gh(`/repos/${link.repo}/git/ref/heads/${encodeURIComponent(link.branch)}`);
     headSha = ref.object.sha;
     const tree = await gh(`/repos/${link.repo}/git/trees/${headSha}?recursive=1`);
@@ -532,6 +574,7 @@ async function tabFiles(el, d) {
   const tree = el.querySelector('#tree'), ed = el.querySelector('#ed'), save = el.querySelector('#save'), fb = el.querySelector('.fb');
   const refresh = () => {
     const ch = dirty(); save.disabled = !ch.length;
+    if (ch.length) drafts.set(d, { F, headSha, link: link ? link.repo + '#' + link.branch : '' }); else drafts.delete(d);
     save.textContent = (link ? 'コミット' : '公開') + (ch.length ? ` (${ch.length})` : '');
     el.querySelector('#cnt').textContent = `${[...F.values()].filter(f => !f.del).length} ファイル`;
   };
@@ -638,7 +681,7 @@ async function tabFiles(el, d) {
         const c = await gh(`/repos/${link.repo}/git/commits`, { method: 'POST', body: { message: msg, tree: t.sha, parents: [ref.object.sha] } });
         await gh(`/repos/${link.repo}/git/refs/heads/${encodeURIComponent(link.branch)}`, { method: 'PATCH', body: { sha: c.sha } });
         toast(`コミットしました (${c.sha.slice(0, 7)})。自動デプロイが始まります`);
-        tabFiles(el, d);
+        drafts.delete(d); tabFiles(el, d);
       } catch (e) { toast(e.message); refresh(); }
     } else {
       if (!confirm(`${ch.length} 件の変更を ${d} に公開しますか？`)) return;
@@ -648,7 +691,7 @@ async function tabFiles(el, d) {
         await publish(d, files);
         const al = store.aliases(d);
         if (al.length) { const rev = await currentRev(d); for (const x of al) await copyOrPublish(d, rev, x); }
-        toast('公開しました'); tabFiles(el, d);
+        drafts.delete(d); toast('公開しました'); tabFiles(el, d);
       } catch (e) { toast(e.message); refresh(); }
     }
   };
@@ -944,7 +987,7 @@ async function viewAccount() {
   document.getElementById('main').innerHTML = `
     <div class="head"><h1>アカウント</h1></div>
     <div class="card sect"><div class="body"><dl class="kv">
-      <dt>メール</dt><dd>${esc(a.email)} ${a.email_verified_at ? '<span class="badge ok">確認済み</span>' : '<span class="badge">未確認</span>'}</dd>
+      <dt>メール</dt><dd>${esc(a.email)} ${a.email_verified_at ? '<span class="badge ok">確認済み</span>' : '<span class="badge">未確認</span> <button class="btn sm" id="vr">確認メールを再送</button>'}</dd>
       <dt>プラン</dt><dd>${esc(a.plan?.name || '—')}</dd>
       <dt>ID</dt><dd class="mono">${esc(a.id)}</dd>
     </dl></div></div>
@@ -958,6 +1001,7 @@ async function viewAccount() {
       </div>`).join('')}</div>
     <div class="card sect"><div class="body row"><div><h2 style="margin:0">ログアウト</h2></div><span class="sp"></span><button class="btn" id="lo">ログアウト</button></div></div>`;
   document.getElementById('lo').onclick = () => { store.auth = null; go('/'); };
+  document.getElementById('vr')?.addEventListener('click', async ev => { ev.target.disabled = true; try { await api('/verification', { method: 'POST', body: {} }); toast('確認メールを送信しました'); } catch (e) { toast(e.message); ev.target.disabled = false; } });
   const openLink = async (path, body) => {
     const w = window.open('about:blank', '_blank');
     try { const r = await api(path, { method: 'POST', body }); if (!r?.url) throw new Error('リンクを取得できませんでした'); w ? (w.location.href = r.url) : (location.href = r.url); }

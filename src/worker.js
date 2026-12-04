@@ -56,8 +56,21 @@ async function route(req, url) {
   }
 }
 
+// Account creation (POST /token with an email:password) is throttled per IP, best effort per isolate.
+const signups = new Map();
+function signupLimited(req, ip) {
+  const m = /^Basic\s+(.+)$/i.exec(req.headers.get('authorization') || '');
+  let user = ''; try { user = m ? atob(m[1]).split(':')[0] : ''; } catch {}
+  if (!user || user === 'token') return false;
+  const now = Date.now(), k = ip || '-', l = (signups.get(k) || []).filter(t => now - t < 3600e3);
+  if (l.length >= 5) return true;
+  l.push(now); signups.set(k, l); if (signups.size > 5000) signups.clear();
+  return false;
+}
+
 async function relay(req, url) {
   const path = url.pathname.slice('/api/s'.length) + url.search;
+  if (req.method === 'POST' && url.pathname === '/api/s/token' && signupLimited(req, req.headers.get('cf-connecting-ip'))) return Response.json({ messages: ['試行回数が多すぎます。1時間ほど待ってください'] }, { status: 429 });
   const headers = new Headers();
   for (const k of PASS_REQ) { const v = req.headers.get(k); if (v) headers.set(k, v); }
   headers.set('user-agent', 'surgegui/0.1');
