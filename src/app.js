@@ -1,3 +1,4 @@
+import { lang, locale, setLang, startI18n } from './i18n.js';
 // API origin of the relay worker (same origin by default).
 const API = '';
 import nacl from 'tweetnacl';
@@ -54,15 +55,15 @@ async function gh(path, { method = 'GET', body, token = store.gh } = {}) {
 
 // ---------- helpers ----------
 const fmtSize = n => n == null ? '—' : n < 1024 ? n + ' B' : n < 1048576 ? (n / 1024).toFixed(1) + ' KB' : (n / 1048576).toFixed(1) + ' MB';
-const fmtNum = n => (n ?? 0).toLocaleString('ja-JP');
+const fmtNum = n => (n ?? 0).toLocaleString(locale);
 function ago(ms) {
   const s = (Date.now() - ms) / 1000;
   if (s < 60) return 'たった今'; if (s < 3600) return Math.floor(s / 60) + '分前';
   if (s < 86400) return Math.floor(s / 3600) + '時間前'; if (s < 86400 * 30) return Math.floor(s / 86400) + '日前';
-  return new Date(ms).toLocaleDateString('ja-JP');
+  return new Date(ms).toLocaleDateString(locale);
 }
 const when = v => { if (!v) return ''; const t = Date.parse(v); return isNaN(t) ? String(v) : ago(t); };
-const fullTime = ms => new Date(ms).toLocaleString('ja-JP', { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
+const fullTime = ms => new Date(ms).toLocaleString(locale, { year: 'numeric', month: 'short', day: 'numeric', hour: '2-digit', minute: '2-digit' });
 function hue(s) { let x = 0; for (const c of s) x = (x * 31 + c.charCodeAt(0)) >>> 0; return x % 360; }
 const fav = d => `<span class="fav" style="background:linear-gradient(135deg,hsl(${hue(d)} 65% 55%),hsl(${(hue(d) + 40) % 360} 70% 45%))">${esc(d[0].toUpperCase())}</span>`;
 let toastT;
@@ -94,9 +95,10 @@ function shell(content, crumb = '') {
     e.stopPropagation();
     if (document.querySelector('.menu')) return document.querySelector('.menu').remove();
     const m = document.createElement('div'); m.className = 'menu card';
-    m.innerHTML = `<div class="who"><div class="trunc">${esc(a.email)}</div></div><a href="#/account">アカウント</a><a href="#/tokens">トークン</a><a href="https://surgegui.surge.sh/" target="_blank" rel="noopener">ソースコード</a><button id="lo">ログアウト</button>`;
+    m.innerHTML = `<div class="who"><div class="trunc">${esc(a.email)}</div></div><a href="#/account">アカウント</a><a href="#/tokens">トークン</a><a href="https://surgegui.surge.sh/" target="_blank" rel="noopener">ソースコード</a><button id="lang">${lang === 'ja' ? 'English' : '日本語'}</button><button id="lo">ログアウト</button>`;
     document.querySelector('header.top').append(m);
     m.querySelector('#lo').onclick = () => { store.auth = null; go('/'); };
+    m.querySelector('#lang').onclick = () => setLang(lang === 'ja' ? 'en' : 'ja');
     document.addEventListener('click', () => m.remove(), { once: true });
   };
 }
@@ -132,7 +134,9 @@ async function viewLogin() {
     <div class="mute">Surge アカウントで続行</div>
     <div class="card pad" id="box"><div class="code-box"><span class="spin"></span></div></div>
     <div class="row" style="margin-top:16px;justify-content:center"><button class="btn sm" id="tk" style="border:0;color:var(--mute)">トークンでログイン</button><button class="btn sm" id="su" style="border:0;color:var(--mute)">アカウントを作成</button></div>
+    <div class="row" style="margin-top:8px;justify-content:center"><button class="btn sm" id="lang" style="border:0;color:var(--mute);font-size:12px">${lang === 'ja' ? 'English' : '日本語'}</button></div>
   </div></div>`;
+  document.getElementById('lang').onclick = () => setLang(lang === 'ja' ? 'en' : 'ja');
   document.getElementById('tk').onclick = () => {
     loginRun++;
     document.getElementById('box').innerHTML = `
@@ -1076,4 +1080,5 @@ async function viewTokens() {
   await draw();
 }
 
+startI18n();
 route();

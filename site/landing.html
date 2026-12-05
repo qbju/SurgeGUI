@@ -1360,7 +1360,7 @@
         opacity: 1 !important;
       }
     }
-  .app-rail,.app-statusbar{display:none!important}.win-av{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#d4d4d4,#8a8a8a);display:inline-block}.kv-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 8px;border-radius:999px;background:#ecfdf3;color:#067647}.rev-badge{font-size:11px;color:#666;border:1px solid #e5e5e5;border-radius:999px;padding:1px 7px}.rev-badge.on{background:#ecfdf3;color:#067647;border-color:#ecfdf3}.rev-id{font-family:"JetBrains Mono",monospace}.demo{position:relative;width:100%;overflow:hidden;border-radius:12px;border:1px solid #eaeaea;background:#fff}.demo iframe{position:absolute;top:0;left:0;width:1280px;border:0;transform-origin:0 0;pointer-events:none}.app-window .demo{border:0;border-radius:0}</style>
+  .app-rail,.app-statusbar{display:none!important}.win-av{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#d4d4d4,#8a8a8a);display:inline-block}.kv-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 8px;border-radius:999px;background:#ecfdf3;color:#067647}.rev-badge{font-size:11px;color:#666;border:1px solid #e5e5e5;border-radius:999px;padding:1px 7px}.rev-badge.on{background:#ecfdf3;color:#067647;border-color:#ecfdf3}.rev-id{font-family:"JetBrains Mono",monospace}.demo{position:relative;width:100%;overflow:hidden;border-radius:12px;border:1px solid #eaeaea;background:#fff}.demo iframe{position:absolute;top:0;left:0;width:1280px;border:0;transform-origin:0 0;pointer-events:none}.app-window .demo{border:0;border-radius:0}.lang-btn{position:fixed;top:14px;right:14px;z-index:50;font:500 12px/1 inherit;font-family:inherit;padding:8px 12px;border-radius:999px;border:1px solid #e5e5e5;background:rgba(255,255,255,.9);backdrop-filter:blur(8px);cursor:pointer;color:#111}</style>
 </head>
 <body>
 
@@ -1896,5 +1896,57 @@
       }
     })();
   </script>
-<script>(()=>{const f=()=>document.querySelectorAll(".demo").forEach(d=>{const h=+d.dataset.h,k=d.clientWidth/1280,i=d.firstChild;i.style.height=h+"px";i.style.transform="scale("+k+")";d.style.height=h*k+"px"});addEventListener("resize",f);f();})()</script></body>
+<script>(()=>{const f=()=>document.querySelectorAll(".demo").forEach(d=>{const h=+d.dataset.h,k=d.clientWidth/1280,i=d.firstChild;i.style.height=h+"px";i.style.transform="scale("+k+")";d.style.height=h*k+"px"});addEventListener("resize",f);f();})()</script><script>(()=>{const L=localStorage.getItem('sg.lang')||(/^ja\b/i.test(navigator.language||'')?'ja':'en');document.documentElement.lang=L;
+const b=document.createElement('button');b.textContent=L==='ja'?'English':'日本語';b.className='lang-btn';b.onclick=()=>{localStorage.setItem('sg.lang',L==='ja'?'en':'ja');location.reload()};document.body.appendChild(b);
+if(L==='ja')return;const E={
+"Surge を、ブラウザで。":"Surge, in your browser.",
+"CLI なしでデプロイ、リビジョン、独自ドメイン、ファイル編集まで。Surge.sh のための Web ダッシュボード。":"Deploys, revisions, custom domains and file editing — no CLI needed. A web dashboard for Surge.sh.",
+"Cloudflare にデプロイ":"Deploy to Cloudflare",
+"オープンソース・MIT ライセンス・資格情報はサーバーに保存しません":"Open source · MIT licensed · No credentials stored on the server",
+"Surge.sh の機能を、すべてブラウザで":"Everything Surge.sh does, in the browser",
+"CLI をインストールしなくても、デプロイ、管理、ファイル編集がすべてできます。":"Deploy, manage and edit files without installing the CLI.",
+"コードでログイン":"Log in with a code",
+"Surge のログイン承認、またはトークンで認証。CLI の surge token と同じ仕組み。":"Approve the login on Surge, or use a token — the same one surge token gives you.",
+"アカウント作成":"Create an account",
+"まだ Surge アカウントがない場合は、ダッシュボードから直接新規登録。":"No Surge account yet? Sign up right from the dashboard.",
+"フォルダをドロップして公開":"Drop a folder to publish",
+"HTML、CSS、JS をドラッグ＆ドロップ。失敗してもファイルを保持して再試行、数秒で surge.sh URL が発行されます。":"Drag in HTML, CSS and JS. Failed deploys keep your files for a retry, and you get a surge.sh URL in seconds.",
+"リビジョンの切替・ロールバック":"Revisions & rollback",
+"過去のデプロイにワンクリックで戻す。ダウンロードも可能。":"Roll back to any past deploy in one click, or download it.",
+"アナリティクス":"Analytics",
+"訪問・ユニーク・接続数と、日ごとの訪問数グラフ。":"Visits, uniques, connections and a daily visits chart.",
+"独自ドメイン & SSL":"Custom domains & SSL",
+"カスタムドメインを設定。DNS 設定の案内と証明書の状態を確認。":"Add custom domains with DNS instructions and certificate status.",
+"ファイルブラウザ & エディタ":"File browser & editor",
+"デプロイ後のファイルを閲覧・編集。そのまま公開、または GitHub にコミット。":"Browse and edit deployed files, then publish directly or commit to GitHub.",
+"GitHub Actions 自動デプロイ":"GitHub Actions auto-deploy",
+"push ごとに Surge へ自動デプロイ。ワークフローとシークレットを自動設定。":"Deploy to Surge on every push. The workflow and secrets are set up for you.",
+"重いサイトもエッジ側でコピー":"Large sites copied at the edge",
+"大規模サイトは Cloudflare Worker 上で Surge 側に転送。ブラウザで固まりません。":"Big sites are transferred to Surge by the Cloudflare Worker, so your browser never freezes.",
+"プラン・トークン管理":"Plans & tokens",
+"Surge のプラン情報を確認。トークンはブラウザのローカルにのみ保存。":"See your Surge plan. Tokens stay in your browser only.",
+"Cloudflare Worker 1 つで動作。Surge API はブラウザから直接叩かず、Worker 経由で中継（/api/s/*）。CORS に悩む必要はありません。":"Runs on a single Cloudflare Worker. Surge API calls are relayed through the Worker (/api/s/*), so there are no CORS headaches.",
+"訪問・ユニーク・接続と、過去の日別訪問数を表示。":"Visits, uniques, connections and daily visits over time.",
+"トークンはブラウザにのみ保存":"Tokens stay in your browser",
+"トークンはブラウザの localStorage に保存。Worker は中継するだけで何も保存しません。":"Your token lives in localStorage. The Worker only relays requests and stores nothing.",
+"自分のデプロイをパスワードで保護":"Password-protect your instance",
+"SITE_PASSWORD を設定すると、ダッシュボードにアクセスする前にパスワード入力を求められます。":"Set SITE_PASSWORD and the dashboard asks for a password before anyone gets in.",
+"ファイルエディタ":"File editor",
+"Wrangler Pages でデプロイ":"Deploy with Wrangler Pages",
+"下のワンライナーを実行するだけ。Deploy ボタンからでも OK。":"Just run the one-liner below, or use the Deploy button.",
+"設定は環境変数で":"Configure with env vars",
+"オプションの SITE_PASSWORD だけを Cloudflare の環境変数に設定。":"The only option, SITE_PASSWORD, is a Cloudflare environment variable.",
+"自分の URL で Surge GUI":"Surge GUI on your own URL",
+"自分の Workers URL で Surge GUI。共有する場合は":"Surge GUI on your own Workers URL. When sharing, protect it with",
+"で保護。":".",
+"ソースコード":"Source code",
+"Surge GUI の実際の画面（デモデータ）":"The real Surge GUI (demo data)",
+"アナリティクス画面":"Analytics screen","ファイル画面":"Files screen","コマンドをコピー":"Copy command","コピー":"Copy",
+"デプロイ中...":"Deploying...","sales-page.surge.sh へ転送しています":"Uploading to sales-page.surge.sh","公開完了 — sales-page.surge.sh":"Published — sales-page.surge.sh",
+"クリックまたはドロップで再デプロイ":"Click or drop to redeploy","プロジェクトをドラッグしてアップロード":"Drag a project to upload","または":"or","ファイルを選択":"choose files"};
+const JP=/[\u3040-\u30ff\u4e00-\u9fff]/,tr=s=>{if(!JP.test(s))return s;const k=s.replace(/\s+/g,' ').trim();const v=E[k];return v==null?s:s.replace(/\S[\s\S]*\S|\S/,v)};
+const walk=n=>{if(n.nodeType===3){const v=tr(n.nodeValue);if(v!==n.nodeValue)n.nodeValue=v;return}if(n.nodeType!==1||n.tagName==='SCRIPT'||n.tagName==='STYLE')return;for(const a of['aria-label','title','alt'])if(n.hasAttribute(a)){const o=n.getAttribute(a),v=tr(o);if(v!==o)n.setAttribute(a,v)}n.childNodes.forEach(walk)};
+walk(document.body);new MutationObserver(ms=>ms.forEach(m=>m.type==='characterData'?walk(m.target):m.addedNodes.forEach(walk))).observe(document.body,{subtree:true,childList:true,characterData:true});
+document.title='Surge GUI — Surge, in your browser.';const md=document.querySelector('meta[name=description]');if(md)md.content='Deploys, revisions, custom domains and file editing — no CLI needed. An open-source web dashboard for Surge.sh.';})()</script>
+</body>
 </html>
