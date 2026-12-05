@@ -142,7 +142,7 @@ async function viewLogin() {
     document.getElementById('tf').onsubmit = async ev => {
       ev.preventDefault(); const f = new FormData(ev.target);
       store.auth = { email: f.get('e'), token: String(f.get('t')).replace(/^token:/, '').trim() };
-      try { await api('/account'); go('/'); route(); } catch (e) { store.auth = null; toast(e.message); }
+      try { await api('/account'); go('/'); } catch (e) { store.auth = null; toast(e.message); }
     };
   };
   document.getElementById('su').onclick = () => { loginRun++; signupForm(); };
@@ -198,7 +198,7 @@ function signupForm() {
       if (!r.ok || !d?.token) throw new Error((d && (d.messages?.[0] || d.errors?.[0])) || r.headers.get('reason') || (r.status === 401 ? 'このメールアドレスは登録済みです（パスワードが違います）' : `失敗しました (${r.status})`));
       store.auth = { email: d.email || e, token: d.token };
       toast(r.status === 201 ? 'アカウントを作成しました。確認メールを開いてください' : '既存のアカウントにログインしました');
-      go('/'); route();
+      go('/');
     } catch (x) { toast(x.message); b.disabled = false; b.textContent = '作成'; }
   };
 }
@@ -208,6 +208,7 @@ async function viewProjects() {
   shell(`<div class="head"><h1>プロジェクト</h1><span class="sp"></span><input class="input" id="q" placeholder="検索" style="max-width:240px"></div><div class="grid" id="list">${'<div class="card proj"><div class="skel" style="width:60%"></div><div class="skel" style="width:40%"></div></div>'.repeat(6)}</div>`);
   const list = await api('/list?limit=200');
   const el = document.getElementById('list');
+  if (!el) return; // a newer view replaced this one while loading
   const draw = q => {
     const rows = list.filter(p => !q || p.domain.includes(q));
     if (!list.length) { el.outerHTML = `<div class="card empty"><h2>まだプロジェクトがありません</h2><p>フォルダをアップロードして最初のサイトを公開しましょう。</p><a class="btn pri" href="#/new">新規デプロイ</a></div>`; return; }
