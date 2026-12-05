@@ -95,7 +95,7 @@ function shell(content, crumb = '') {
     e.stopPropagation();
     if (document.querySelector('.menu')) return document.querySelector('.menu').remove();
     const m = document.createElement('div'); m.className = 'menu card';
-    m.innerHTML = `<div class="who"><div class="trunc">${esc(a.email)}</div></div><a href="#/account">アカウント</a><a href="#/tokens">トークン</a><a href="https://surgegui.surge.sh/" target="_blank" rel="noopener">ソースコード</a><button id="lang">${lang === 'ja' ? 'English' : '日本語'}</button><button id="lo">ログアウト</button>`;
+    m.innerHTML = `<div class="who"><div class="trunc">${esc(a.email)}</div></div><a href="#/account">アカウント</a><a href="#/tokens">トークン</a><a href="#/orgs">チーム（Org）</a><a href="https://surgegui.surge.sh/" target="_blank" rel="noopener">ソースコード</a><button id="lang">${lang === 'ja' ? 'English' : '日本語'}</button><button id="lo">ログアウト</button>`;
     document.querySelector('header.top').append(m);
     m.querySelector('#lo').onclick = () => { store.auth = null; go('/'); };
     m.querySelector('#lang').onclick = () => setLang(lang === 'ja' ? 'en' : 'ja');
@@ -114,6 +114,7 @@ async function route() {
     if (seg[0] === 'new') return viewNew();
     if (seg[0] === 'account') return await viewAccount();
     if (seg[0] === 'tokens') return await viewTokens();
+    if (seg[0] === 'orgs') return await viewOrgs(seg[1] ? decodeURIComponent(seg[1]) : null);
     if (seg[0] === 'p' && seg[1]) return await viewProject(decodeURIComponent(seg[1]), seg[2] || 'overview');
     go('/');
   } catch (e) {
@@ -142,7 +143,12 @@ async function viewLogin() {
     document.getElementById('box').innerHTML = `
       <form id="tf"><div class="field"><label>メールアドレス</label><input class="input" name="e" type="email" required autocomplete="username"></div>
       <div class="field"><label>Surge トークン</label><input class="input mono" name="t" required autocomplete="off" placeholder="surge token で表示される値"></div>
-      <button class="btn pri" style="width:100%">続行</button></form>`;
+      <button class="btn pri" style="width:100%">続行</button>
+      <button type="button" class="btn sm" id="rs" style="width:100%;margin-top:8px;border:0;color:var(--mute)">パスワードを忘れた</button></form>`;
+    document.getElementById('rs').onclick = async () => {
+      const e = prompt('登録したメールアドレス', document.querySelector('#tf [name=e]').value || ''); if (!e) return;
+      try { await api('/token/reset/' + encodeURIComponent(e.trim()), { method: 'POST', body: {}, auth: false }); toast('再設定用のメールを送信しました'); } catch (er) { toast(er.message); }
+    };
     document.getElementById('tf').onsubmit = async ev => {
       ev.preventDefault(); const f = new FormData(ev.target);
       store.auth = { email: f.get('e'), token: String(f.get('t')).replace(/^token:/, '').trim() };
@@ -499,12 +505,16 @@ async function tabDeploys(el, d) {
         <td><div class="mono trunc"><a href="https://${esc(r.preview)}" target="_blank" rel="noopener">${esc(r.rev)}</a></div><div class="mute" style="font-size:12px">${esc(fullTime(r.rev))} · ${esc(r.email)}</div></td>
         <td class="hide-s">${fmtNum(r.publicFileCount)} · ${fmtSize(r.publicTotalSize)}</td>
         <td>${r.current ? '<span class="badge ok">● 本番</span>' : '<span class="badge">待機</span>'}</td>
-        <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-dl="${esc(r.rev)}" title="ダウンロード">↓</button> ${r.current ? '' : `<button class="btn sm" data-rev="${esc(r.rev)}">本番にする</button>`}</td></tr>`).join('')}</tbody></table></div>`;
+        <td style="text-align:right;white-space:nowrap"><button class="btn sm" data-dl="${esc(r.rev)}" title="ダウンロード">↓</button> ${r.current ? '' : `<button class="btn sm" data-rev="${esc(r.rev)}">本番にする</button> <button class="btn sm dng" data-del="${esc(r.rev)}" title="このリビジョンを削除">✕</button>`}</td></tr>`).join('')}</tbody></table></div>`;
   const act = async (p, m, msg) => { try { await api(p, { method: m }); await purge(d); toast(msg); tabDeploys(el, d); } catch (e) { toast(e.message); } };
   el.querySelector('#rb').onclick = () => act(`/${d}/rollback`, 'POST', '前のデプロイに戻しました');
   el.querySelector('#rf').onclick = () => act(`/${d}/rollfore`, 'POST', '次のデプロイへ進めました');
   el.querySelectorAll('[data-rev]').forEach(b => b.onclick = () => act(`/${d}/rev/${b.dataset.rev}`, 'PUT', '本番を切り替えました'));
   el.querySelectorAll('[data-dl]').forEach(b => b.onclick = () => downloadSite(d, b.dataset.dl));
+  el.querySelectorAll('[data-del]').forEach(b => b.onclick = async () => {
+    if (!confirm('このリビジョンを削除しますか？元に戻せません。')) return;
+    try { await api(`/${d}/rev/${b.dataset.del}`, { method: 'DELETE' }); toast('リビジョンを削除しました'); tabDeploys(el, d); } catch (e) { toast(e.message); }
+  });
 }
 // Surge's analytics endpoint takes seconds: fetch once per project view (prefetched on open), show the last result instantly.
 const anaP = new Map();
@@ -905,7 +915,7 @@ async function domainCard(dom, primary, d) {
   return `<div class="card sect"><div class="body">
     <div class="row"><a class="mono" href="https://${esc(dom)}" target="_blank" rel="noopener" style="font-weight:500">${esc(dom)}</a>
       <span class="badge ${cls}">${esc(lab)}</span>${primary ? '<span class="badge">プライマリ</span>' : ''}<span class="sp"></span>
-      ${custom ? `<button class="btn sm" data-ref="${esc(dom)}">再確認</button>` : ''}${primary ? '' : `<button class="btn sm" data-sync="${esc(dom)}">同期</button><button class="btn sm dng" data-rm="${esc(dom)}">削除</button>`}</div>
+      ${custom ? `<button class="btn sm" data-ref="${esc(dom)}">再確認</button><button class="btn sm" data-enc="${esc(dom)}" title="証明書を今すぐ発行">証明書を発行</button>` : ''}${primary ? '' : `<button class="btn sm" data-sync="${esc(dom)}">同期</button><button class="btn sm dng" data-rm="${esc(dom)}">削除</button>`}</div>
     ${needs ? `<div style="margin-top:14px"><div class="mute" style="font-size:13px;margin-bottom:8px">DNS プロバイダで次のレコードを設定</div>
       <div class="card" style="overflow:hidden;box-shadow:none"><table><thead><tr><th>タイプ</th><th>名前</th><th>値</th></tr></thead><tbody>
       ${isSub ? `<tr><td class="mono">CNAME</td><td class="mono">${esc(dom.split('.')[0])}</td><td class="mono">${esc(rec.cname || 'geo.surge.world')}</td></tr>`
@@ -925,6 +935,12 @@ async function tabDomains(el, d) {
   const list = el.querySelector('#dl');
   list.innerHTML = (await Promise.all([d, ...al].map((x, i) => domainCard(x, i === 0, d)))).join('');
   list.querySelectorAll('[data-ref]').forEach(b => b.onclick = () => tabDomains(el, d));
+  list.querySelectorAll('[data-enc]').forEach(b => b.onclick = async () => {
+    b.disabled = true; b.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
+    try { await api(`/${b.dataset.enc}/encrypt`, { method: 'PUT', headers: { accept: 'application/x-ndjson' } }); toast('証明書の発行を開始しました'); tabDomains(el, d); }
+    catch (e) { toast(e.message); b.disabled = false; b.textContent = '証明書を発行'; }
+  });
+  for (const x of [d, ...al].filter(isApex)) { const c = document.createElement('div'); list.append(c); dnsCard(c, x); }
   list.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
     const x = b.dataset.rm;
     if (!await confirmDlg('ドメインを削除', `${x} の公開を停止して Surge から削除します。`, x, '削除する')) return;
@@ -969,8 +985,11 @@ function confirmDlg(title, body, word, label) {
 async function tabSettings(el, d) {
   el.innerHTML = `
     <div class="card sect"><div class="body"><h2>キャッシュ</h2><p>CDN のキャッシュを今すぐ破棄します。</p></div><div class="foot"><span></span><button class="btn sm" id="bust">キャッシュを削除</button></div></div>
+    <div class="card sect" id="cfg"><div class="body"><h2>配信設定</h2><div class="mute">読み込み中…</div></div></div>
     <div id="pro"></div>
     <div class="card sect" id="certbox"><div class="body"><h2>SSL 証明書</h2><div id="certs" class="mute">読み込み中…</div></div></div>
+    <div class="card sect" id="own"><div class="body"><h2>所有者と譲渡</h2><div class="mute">読み込み中…</div></div></div>
+    <div class="card sect" id="aud"><div class="body"><div class="row"><h2 style="margin:0">エッジ診断</h2><span class="sp"></span><button class="btn sm" id="audb">調べる</button></div><p>各配信ノードが同じリビジョンを持っているか確認します。</p><div id="audr"></div></div></div>
     <div class="card sect danger"><div class="body"><h2>プロジェクトを削除</h2><p>${esc(d)} を Surge から完全に削除します。元に戻せません。</p></div>
       <div class="foot"><span></span><button class="btn sm dng fill" id="td">削除</button></div></div>`;
   el.querySelector('#bust').onclick = async () => { try { await api(`/${d}/cache`, { method: 'DELETE' }); toast('キャッシュを削除しました'); } catch (e) { toast(e.message); } };
@@ -979,6 +998,9 @@ async function tabSettings(el, d) {
     try { await api(`/${d}`, { method: 'DELETE' }); store.link(d, null); toast('削除しました'); go('/'); } catch (e) { toast(e.message); }
   };
   proFeatures(el.querySelector('#pro'), d);
+  configCard(el.querySelector('#cfg'), d);
+  ownerCard(el.querySelector('#own'), d);
+  el.querySelector('#audb').onclick = () => auditCard(el.querySelector('#audr'), d);
   api(`/${d}/certs`).then(c => {
     const list = Array.isArray(c) ? c : (c?.certs || []);
     el.querySelector('#certs').innerHTML = list.length ? list.map(x => `<div class="row"><span class="badge ok">有効</span><span class="mono">${esc(x.subject || '')}</span><span class="mute">${x.expInDays != null ? `残り ${esc(x.expInDays)} 日` : esc(x.notAfter || '')}</span></div>`).join('') : '証明書はまだありません';
@@ -1047,7 +1069,16 @@ async function viewAccount() {
         <ul style="margin:0;padding-left:18px;color:var(--mute);font-size:13px;flex:1">${(p.perks || []).map(x => `<li>${esc(x.replace('[everything in the Free plan]', 'Free プランのすべて'))}</li>`).join('')}</ul>
         ${p.current ? '' : `<button class="btn ${+p.amount ? 'pri' : ''}" data-plan="${esc(p.id)}">${+p.amount > +(a.plan?.amount || 0) ? 'アップグレード' : '変更'} ↗</button>`}
       </div>`).join('')}</div>
-    <div class="card sect"><div class="body row"><div><h2 style="margin:0">ログアウト</h2></div><span class="sp"></span><button class="btn" id="lo">ログアウト</button></div></div>`;
+    <div class="card sect"><div class="body"><h2>コードを使う</h2><p>Org の招待コードやドメインの譲渡コードを受け取ったら、ここに入力します。</p>
+      <form id="cf" class="row" style="flex-wrap:nowrap;margin-top:12px"><input class="input mono" name="c" placeholder="コード" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn pri" name="go" value="claim">受け取る</button><button class="btn" name="go" value="scrap">取り消す</button></form></div></div>
+    <div class="card sect"><div class="body row"><div><h2 style="margin:0">ログアウト</h2></div><span class="sp"></span><button class="btn" id="lo">ログアウト</button></div></div>
+    <div class="card sect danger"><div class="body"><h2>アカウントを削除</h2><p>Surge アカウントと、すべてのプロジェクトを削除します。元に戻せません。</p></div>
+      <div class="foot"><span></span><button class="btn sm dng fill" id="nuke">アカウントを削除</button></div></div>`;
+  claimForm(document.getElementById('cf'));
+  document.getElementById('nuke').onclick = async () => {
+    if (!await confirmDlg('アカウントを削除', 'すべてのプロジェクトとトークンが削除されます。', a.email, '削除する')) return;
+    try { await api('/account', { method: 'DELETE' }); store.auth = null; toast('アカウントを削除しました'); go('/'); } catch (e) { toast(e.message); }
+  };
   document.getElementById('lo').onclick = () => { store.auth = null; go('/'); };
   document.getElementById('vr')?.addEventListener('click', async ev => { ev.target.disabled = true; try { await api('/verification', { method: 'POST', body: {} }); toast('確認メールを送信しました'); } catch (e) { toast(e.message); ev.target.disabled = false; } });
   const openLink = async (path, body) => {
@@ -1066,7 +1097,7 @@ async function viewTokens() {
       <div class="head"><h1>トークン</h1><span class="sp"></span><button class="btn pri" id="nt">トークンを作成</button></div>
       <div id="nv"></div>
       <div class="card" style="overflow:hidden"><table><thead><tr><th>名前</th><th class="hide-s">ID</th><th class="hide-s">作成</th><th></th></tr></thead><tbody>
-      ${(list || []).map(t => `<tr><td class="trunc">${esc(t.msg || '—')}</td><td class="mono hide-s">${esc(t.id)}</td><td class="mute hide-s">${esc(when(t.created_at))}</td><td style="text-align:right"><button class="btn sm dng" data-id="${esc(t.id)}">失効</button></td></tr>`).join('') || '<tr><td colspan="4" class="mute">トークンはありません</td></tr>'}
+      ${(list || []).map(t => `<tr><td class="trunc">${esc(t.msg || '—')}</td><td class="mono hide-s">${esc(t.id)}</td><td class="mute hide-s">${esc(when(t.created_at))}</td><td style="text-align:right;white-space:nowrap"><button class="btn sm" data-tx="${esc(t.id)}" title="Org へ移す">Org へ移す</button> <button class="btn sm dng" data-id="${esc(t.id)}">失効</button></td></tr>`).join('') || '<tr><td colspan="4" class="mute">トークンはありません</td></tr>'}
       </tbody></table></div>`;
     document.getElementById('nt').onclick = async () => {
       const msg = prompt('トークン名', 'CI'); if (msg == null) return;
@@ -1076,8 +1107,187 @@ async function viewTokens() {
       if (!confirm('このトークンを失効させますか？')) return;
       try { await api('/tokens/' + b.dataset.id, { method: 'DELETE' }); toast('失効しました'); draw(); } catch (e) { toast(e.message); }
     });
+    document.querySelectorAll('[data-tx]').forEach(b => b.onclick = async () => {
+      const org = await pickOrg(); if (!org) return;
+      try { await api('/tokens/' + b.dataset.tx, { method: 'PUT', body: { org } }); toast(`${org} に移しました`); draw(); } catch (e) { toast(e.message); }
+    });
   };
   await draw();
+}
+
+// ----- DNS (apex custom domains only; Surge refuses DNS on subdomains) -----
+const isApex = x => !x.endsWith('.surge.sh') && x.split('.').length === 2;
+const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'ALIAS', 'MX', 'TXT', 'CAA', 'NS', 'SRV'];
+async function dnsCard(box, dom) {
+  box.innerHTML = `<div class="card sect"><div class="body"><h2>DNS レコード <span class="mono mute" style="font-weight:400">${esc(dom)}</span></h2><div class="dr mute">読み込み中…</div></div></div>`;
+  let r; try { r = await api(`/${dom}/dns`); }
+  catch (e) { box.querySelector('.dr').innerHTML = e.status === 405 ? 'ネームサーバーを Surge に向けると、ここで DNS を管理できます。' : esc(e.message); return; }
+  const recs = r?.records || [];
+  box.querySelector('.dr').outerHTML = `
+    <div class="card" style="overflow:hidden;box-shadow:none;margin:10px 0 14px"><table><thead><tr><th>名前</th><th>タイプ</th><th>値</th><th></th></tr></thead><tbody>
+    ${recs.map(x => `<tr><td class="mono">${esc(x.name)}</td><td class="mono">${esc(x.type)}</td><td class="mono trunc" style="max-width:280px">${x.priority != null && x.priority !== '' ? esc(x.priority) + ' ' : ''}${esc(x.value)}</td>
+      <td style="text-align:right">${x.id ? `<button class="btn sm dng" data-rr="${esc(x.id)}">削除</button>` : '<span class="mute" style="font-size:12px">自動</span>'}</td></tr>`).join('') || '<tr><td colspan="4" class="mute">レコードはありません</td></tr>'}
+    </tbody></table></div>
+    <form class="row dnsf" style="gap:8px">
+      <select class="input" name="type" style="width:auto">${DNS_TYPES.map(t => `<option>${t}</option>`).join('')}</select>
+      <input class="input mono" name="name" placeholder="名前（@ / www）" style="flex:1;min-width:90px" autocapitalize="off" spellcheck="false" required>
+      <input class="input mono" name="priority" placeholder="優先度" style="width:80px;display:none" inputmode="numeric">
+      <input class="input mono" name="value" placeholder="値" style="flex:2;min-width:140px" autocapitalize="off" spellcheck="false" required>
+      <button class="btn pri">追加</button></form>`;
+  const f = box.querySelector('.dnsf');
+  f.type.onchange = () => f.priority.style.display = f.type.value === 'MX' ? '' : 'none';
+  f.onsubmit = async e => {
+    e.preventDefault();
+    const body = { type: f.type.value, name: f.name.value.trim(), value: f.value.value.trim() };
+    if (body.type === 'MX') body.priority = f.priority.value.trim() || '10';
+    try { await api(`/${dom}/dns`, { method: 'POST', body }); toast('レコードを追加しました'); dnsCard(box, dom); } catch (er) { toast(er.message); }
+  };
+  box.querySelectorAll('[data-rr]').forEach(b => b.onclick = async () => {
+    if (!confirm('このレコードを削除しますか？')) return;
+    try { await api(`/${dom}/dns/${b.dataset.rr}`, { method: 'DELETE' }); toast('レコードを削除しました'); dnsCard(box, dom); } catch (e) { toast(e.message); }
+  });
+}
+
+// ----- project config (PUT /:domain/settings; {} reads the current values) -----
+async function configCard(box, d) {
+  let c; try { c = await api(`/${d}/settings`, { method: 'PUT', body: {} }); }
+  catch (e) { box.querySelector('.mute').textContent = e.message; return; }
+  box.innerHTML = `<form class="body cfgf"><h2>配信設定</h2>
+    <div class="field"><label>HTTPS を強制</label><select class="input" name="force"><option value="">しない</option><option value="https">HTTPS へ転送</option><option value="http">HTTP へ転送</option></select></div>
+    <div class="field"><label>ドメインごと転送</label><input class="input mono" name="redirect" placeholder="example.com（空欄で無効）" autocapitalize="off" spellcheck="false"></div>
+    <div class="field"><label>CORS（許可するオリジン）</label><input class="input mono" name="cors" placeholder="* または https://example.com" autocapitalize="off" spellcheck="false"></div>
+    <div class="field"><label>HSTS（秒）</label><input class="input mono" name="hsts" placeholder="31536000" inputmode="numeric"></div>
+    <label class="row" style="gap:8px;font-size:14px"><input type="checkbox" name="private"> 非公開（公開できる人だけが見られる）</label>
+  </form><div class="foot"><span class="mute st" style="font-size:12px"></span><button class="btn sm pri sv" disabled>保存</button></div>`;
+  const f = box.querySelector('.cfgf'), sv = box.querySelector('.sv'), st = box.querySelector('.st');
+  const fill = c => { f.force.value = c.force || ''; f.redirect.value = c.redirect || ''; f.cors.value = c.cors || ''; f.hsts.value = c.hsts ?? ''; f.private.checked = c.private === true || c.private === 'true'; };
+  const read = () => ({ force: f.force.value || null, redirect: f.redirect.value.trim() || null, cors: f.cors.value.trim() || null, hsts: f.hsts.value.trim() || null, private: f.private.checked });
+  fill(c); const orig = JSON.stringify(read());
+  f.oninput = f.onchange = () => { const ch = JSON.stringify(read()) !== orig; sv.disabled = !ch; st.textContent = ch ? '未保存の変更があります' : ''; };
+  f.onsubmit = e => e.preventDefault();
+  sv.onclick = async () => {
+    sv.disabled = true; const v = read();
+    const body = { ...v, private: undefined, [v.private ? 'private' : 'public']: true };
+    try { await api(`/${d}/settings`, { method: 'PUT', body }); toast('配信設定を保存しました'); configCard(box, d); }
+    catch (e) { toast(e.message); sv.disabled = false; }
+  };
+}
+
+// ----- owner / transfer -----
+async function ownerCard(box, d) {
+  let o, orgs = []; try { [o, orgs] = await Promise.all([api(`/${d}/owner`), api('/orgs').catch(() => [])]); }
+  catch (e) { box.querySelector('.mute').textContent = e.message; return; }
+  const ow = o?.owner || {}, label = ow.org ? `${ow.org.slug}（Org）` : (ow.account || '—');
+  box.innerHTML = `<div class="body"><h2>所有者と譲渡</h2><dl class="kv"><dt>所有者</dt><dd class="trunc">${esc(label)}</dd></dl>
+    <p style="margin-top:12px">譲渡コードを渡すと、受け取った人のアカウントにこのドメインが移ります。</p>
+    <div class="row" style="margin-top:10px;gap:8px"><button class="btn sm" id="txc">譲渡コードを発行</button>
+      ${orgs.length ? `<select class="input" id="txo" style="width:auto">${orgs.map(g => `<option value="${esc(g.slug)}">${esc(g.slug)}</option>`).join('')}</select><button class="btn sm" id="txg">Org に移す</button>` : ''}
+      ${ow.org ? `<button class="btn sm" id="txm">自分のアカウントに戻す</button>` : ''}</div><div id="txr" style="margin-top:12px"></div></div>`;
+  box.querySelector('#txc').onclick = async () => {
+    try { const r = await api(`/${d}/owner/code`, { method: 'POST', body: {} });
+      const link = `https://auth.surge.sh/claim/${encodeURIComponent(r.code)}`;
+      box.querySelector('#txr').innerHTML = `<div class="card pad" style="box-shadow:none"><div class="mute" style="font-size:12px;margin-bottom:6px">新しいコードを出すと前のコードは無効になります</div>
+        <div class="row"><code class="mono trunc" style="flex:1">${esc(r.code)}</code><button class="btn sm" data-cp="${esc(r.code)}">コピー</button></div>
+        <div class="row" style="margin-top:6px"><a class="mono trunc" style="flex:1;font-size:12px" href="${esc(link)}" target="_blank" rel="noopener">${esc(link)}</a><button class="btn sm" data-cp="${esc(link)}">コピー</button></div></div>`;
+      box.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => { navigator.clipboard.writeText(b.dataset.cp); toast('コピーしました'); });
+    } catch (e) { toast(e.message); }
+  };
+  const move = async to => { try { await api(`/${d}/owner`, { method: 'PUT', body: { to } }); toast('所有者を変更しました'); ownerCard(box, d); } catch (e) { toast(e.message); } };
+  box.querySelector('#txg')?.addEventListener('click', () => { const g = box.querySelector('#txo').value; if (confirm(`${d} を ${g} に移しますか？`)) move(g); });
+  box.querySelector('#txm')?.addEventListener('click', () => move(store.auth.email));
+}
+
+// ----- edge audit -----
+async function auditCard(box, d) {
+  box.innerHTML = '<div class="row"><span class="spin"></span><span class="mute">各ノードに問い合わせ中</span></div>';
+  try {
+    const [a, cur] = await Promise.all([api(`/${d}/audit`), currentRev(d)]);
+    const rows = Object.entries(a || {}).filter(([, v]) => v && typeof v === 'object' && 'rev' in v);
+    const bad = rows.filter(([, v]) => String(v.rev) !== String(cur)).length;
+    box.innerHTML = `<div style="margin:6px 0 10px">${bad ? `<span class="badge err">${bad} ノードが古いリビジョン</span>` : `<span class="badge ok">全 ${rows.length} ノードが最新</span>`}</div>
+      <div class="card" style="overflow:hidden;box-shadow:none"><table><thead><tr><th>ノード</th><th>リビジョン</th><th class="hide-s">ファイル</th><th class="hide-s">証明書</th></tr></thead><tbody>
+      ${rows.map(([n, v]) => `<tr><td class="mono">${esc(n.replace(/\.surge\.sh$/, ''))}</td><td class="mono">${String(v.rev) === String(cur) ? '<span class="badge ok">最新</span>' : esc(v.rev)}</td>
+        <td class="hide-s">${fmtNum(v.publicFileCount)} · ${fmtSize(v.publicTotalSize)}</td><td class="mono hide-s">${esc(v.cert?.subject?.CN || '—')}</td></tr>`).join('')}</tbody></table></div>`;
+  } catch (e) { box.innerHTML = `<p class="mute">${esc(e.message)}</p>`; }
+}
+
+// ----- claim / scrap codes -----
+function claimForm(f) {
+  f.onsubmit = async e => {
+    e.preventDefault(); const code = f.c.value.trim(), act = e.submitter?.value || 'claim';
+    try {
+      if (act === 'scrap') { if (!confirm('このコードを取り消しますか？')) return; await api('/scrap', { method: 'POST', body: { code } }); toast('コードを取り消しました'); f.reset(); return; }
+      const c = await api('/claim', { method: 'POST', body: { code, check: true } });
+      const what = c?.domain ? `ドメイン ${c.domain}` : c?.org ? `Org ${c.org.slug || c.org.name}` : 'このコード';
+      if (!confirm(`${what} を受け取りますか？`)) return;
+      await api('/claim', { method: 'POST', body: { code } }); toast('受け取りました'); f.reset();
+    } catch (er) { toast(er.message); }
+  };
+}
+
+// ----- orgs -----
+async function pickOrg() {
+  const orgs = await api('/orgs').catch(() => []);
+  if (!orgs.length) { toast('先に Org を作成してください'); return null; }
+  const s = prompt(`移す先の Org（${orgs.map(o => o.slug).join(', ')}）`, orgs[0].slug);
+  return s && s.trim();
+}
+async function viewOrgs(slug) {
+  shell('<div class="skel" style="width:30%"></div>', slug ? `<a href="#/orgs">チーム（Org）</a><span class="sl">/</span><b>${esc(slug)}</b>` : '<b>チーム（Org）</b>');
+  const main = document.getElementById('main');
+  if (!slug) {
+    const orgs = await api('/orgs');
+    main.innerHTML = `<div class="head"><h1>チーム（Org）</h1><span class="sp"></span><button class="btn pri" id="no">Org を作成</button></div>
+      <p class="mute" style="margin:-6px 0 16px">Org に入れたドメインは、メンバー全員が公開・管理できます。</p>
+      <div class="grid">${orgs.map(o => `<a class="card pad" href="#/orgs/${encodeURIComponent(o.slug)}" style="display:block"><b>${esc(o.name || o.slug)}</b><div class="mono mute" style="font-size:12px">${esc(o.slug)}</div><div style="margin-top:8px"><span class="badge">${esc(o.role === 'admin' ? '管理者' : 'メンバー')}</span></div></a>`).join('') || '<div class="card empty"><p>まだ Org がありません</p></div>'}</div>
+      <div class="card sect" style="margin-top:20px"><div class="body"><h2>招待コードで参加</h2><form id="cf" class="row" style="flex-wrap:nowrap;margin-top:12px"><input class="input mono" name="c" placeholder="コード" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn pri" name="go" value="claim">参加</button></form></div></div>`;
+    claimForm(main.querySelector('#cf'));
+    main.querySelector('#no').onclick = async () => {
+      const s = prompt('Org の ID（英小文字・数字・ハイフン）'); if (!s) return;
+      const name = prompt('表示名（省略可）', s) || undefined;
+      try { const o = await api('/orgs', { method: 'POST', body: { slug: s.trim().toLowerCase(), name } }); toast('Org を作成しました'); go('/orgs/' + encodeURIComponent(o?.slug || s.trim().toLowerCase())); } catch (e) { toast(e.message); }
+    };
+    return;
+  }
+  const S = encodeURIComponent(slug);
+  const [o, mem, toks] = await Promise.all([api(`/orgs/${S}`), api(`/orgs/${S}/members`).catch(() => []), api(`/orgs/${S}/tokens`).catch(() => null)]);
+  const admin = o?.role === 'admin';
+  const members = Array.isArray(mem) ? mem : (mem?.members || o?.members || []);
+  main.innerHTML = `<div class="head"><h1>${esc(o?.name || slug)}</h1><span class="mono mute">${esc(slug)}</span><span class="sp"></span>
+      ${admin ? '<button class="btn" id="rn">名前を変更</button><button class="btn pri" id="inv">招待コードを発行</button>' : ''}</div>
+    <div id="iv"></div>
+    <h2 style="margin:20px 0 10px">メンバー</h2>
+    <div class="card" style="overflow:hidden"><table><thead><tr><th>メール</th><th>役割</th><th></th></tr></thead><tbody>
+    ${members.map(m => `<tr><td class="trunc">${esc(m.email || m.hint || '—')}${m.pending ? ' <span class="badge">招待中</span>' : ''}${m.bot ? ' <span class="badge">bot</span>' : ''}</td><td>${esc(m.role === 'admin' ? '管理者' : 'メンバー')}</td>
+      <td style="text-align:right;white-space:nowrap">${admin && m.email && m.email !== store.auth.email ? `<button class="btn sm" data-role="${esc(m.email)}" data-to="${m.role === 'admin' ? 'member' : 'admin'}">${m.role === 'admin' ? '管理者を外す' : '管理者にする'}</button> <button class="btn sm dng" data-kick="${esc(m.email)}">外す</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="3" class="mute">メンバーはいません</td></tr>'}
+    </tbody></table></div>
+    ${toks ? `<div class="row" style="margin:24px 0 10px"><h2 style="margin:0">Org トークン</h2><span class="sp"></span>${admin ? '<button class="btn sm" id="nt">トークンを作成</button>' : ''}</div><div id="nv"></div>
+    <div class="card" style="overflow:hidden"><table><thead><tr><th>名前</th><th class="hide-s">ID</th><th></th></tr></thead><tbody>
+    ${(Array.isArray(toks) ? toks : toks.tokens || []).map(t => `<tr><td class="trunc">${esc(t.msg || '—')}</td><td class="mono hide-s">${esc(t.id)}</td><td style="text-align:right">${admin ? `<button class="btn sm dng" data-tk="${esc(t.id)}">失効</button>` : ''}</td></tr>`).join('') || '<tr><td colspan="3" class="mute">トークンはありません</td></tr>'}
+    </tbody></table></div>` : ''}
+    <div class="card sect danger" style="margin-top:24px"><div class="body row"><div><h2 style="margin:0">${admin ? 'Org を削除' : 'Org から抜ける'}</h2><p style="margin:4px 0 0">${admin ? 'ドメインを持っている間は削除できません。' : ''}</p></div><span class="sp"></span>
+      ${admin ? '<button class="btn sm dng fill" id="rm">削除</button>' : ''}<button class="btn sm dng" id="lv">抜ける</button></div></div>`;
+  const re = () => viewOrgs(slug), $ = q => main.querySelector(q);
+  $('#inv')?.addEventListener('click', async () => {
+    const asAdmin = confirm('管理者として招待しますか？（キャンセルでメンバー）');
+    try { const r = await api(`/orgs/${S}/invites`, { method: 'POST', body: asAdmin ? { role: 'admin' } : {} });
+      $('#iv').innerHTML = `<div class="card pad sect"><div class="mute" style="font-size:12px;margin-bottom:6px">このコードを相手に渡してください${r.expires_at ? `（期限 ${esc(when(r.expires_at))}）` : ''}</div><div class="row"><code class="mono trunc" style="flex:1">${esc(r.code)}</code><button class="btn sm" id="cpi">コピー</button></div></div>`;
+      $('#cpi').onclick = () => { navigator.clipboard.writeText(r.code); toast('コピーしました'); };
+    } catch (e) { toast(e.message); }
+  });
+  $('#rn')?.addEventListener('click', async () => { const n = prompt('表示名', o?.name || slug); if (!n) return; try { await api(`/orgs/${S}`, { method: 'PUT', body: { name: n } }); re(); } catch (e) { toast(e.message); } });
+  main.querySelectorAll('[data-role]').forEach(b => b.onclick = async () => { try { await api(`/orgs/${S}/members/${encodeURIComponent(b.dataset.role)}`, { method: 'PUT', body: { role: b.dataset.to } }); re(); } catch (e) { toast(e.message); } });
+  main.querySelectorAll('[data-kick]').forEach(b => b.onclick = async () => { if (!confirm(`${b.dataset.kick} を外しますか？`)) return; try { await api(`/orgs/${S}/members/${encodeURIComponent(b.dataset.kick)}`, { method: 'DELETE' }); re(); } catch (e) { toast(e.message); } });
+  main.querySelectorAll('[data-tk]').forEach(b => b.onclick = async () => { if (!confirm('このトークンを失効させますか？')) return; try { await api(`/orgs/${S}/tokens/${encodeURIComponent(b.dataset.tk)}`, { method: 'DELETE' }); re(); } catch (e) { toast(e.message); } });
+  $('#nt')?.addEventListener('click', async () => {
+    const msg = prompt('トークン名', 'CI'); if (msg == null) return;
+    try { const t = await api(`/orgs/${S}/tokens`, { method: 'POST', body: { msg } }); await re();
+      main.querySelector('#nv').innerHTML = `<div class="card pad sect"><div class="mute" style="font-size:12px;margin-bottom:6px">この値は一度しか表示されません</div><div class="row"><code class="mono trunc" style="flex:1">${esc(t.token)}</code><button class="btn sm" id="cpt">コピー</button></div></div>`;
+      main.querySelector('#cpt').onclick = () => { navigator.clipboard.writeText(t.token); toast('コピーしました'); };
+    } catch (e) { toast(e.message); }
+  });
+  $('#rm')?.addEventListener('click', async () => { if (!await confirmDlg('Org を削除', 'メンバーとトークンも消えます。', slug, '削除する')) return; try { await api(`/orgs/${S}`, { method: 'DELETE' }); toast('Org を削除しました'); go('/orgs'); } catch (e) { toast(e.message); } });
+  $('#lv').onclick = async () => { if (!confirm(`${slug} から抜けますか？`)) return; try { await api(`/orgs/${S}/members/${encodeURIComponent(store.auth.email)}`, { method: 'DELETE' }); toast('抜けました'); go('/orgs'); } catch (e) { toast(e.message); } };
 }
 
 startI18n();
