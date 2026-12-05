@@ -31,6 +31,9 @@ readme=html.escape(open(os.path.join(root,"README.md"),encoding="utf-8").read())
 body=f"<p><code>git clone https://surgegui.surge.sh/surgegui.git</code></p><div class=card>{rows}</div><div class=card style='margin-top:16px'><pre>{readme}</pre></div>"
 open("out/source.html","w").write(page("source",body,""))
 import shutil; shutil.copy("site/landing.html","out/index.html")
+app=open("dist/index.html.txt").read(); shim=open("site/demo-shim.js").read()
+open("out/demo.html","w").write(app.replace("<head>","<head><meta name=robots content=noindex><script>"+shim+"</script>",1))
+shutil.copy("dist/fmt.js.txt","out/fmt.js")
 cmd="mkdir -p surgegui && curl -fsSo surgegui/_worker.js https://surgegui.surge.sh/dist/_worker.js && npx wrangler pages deploy surgegui --project-name surgegui"
 dep=f"""<h2 style='margin:8px 0 4px'>Cloudflare にデプロイ</h2><p><a href='https://deploy.workers.cloudflare.com/?url=https://github.com/qbju/SurgeGUI'><img alt='Deploy to Cloudflare' src='https://deploy.workers.cloudflare.com/button' height=32></a></p><p class=m>または、ビルド済みの _worker.js を Pages に置く:</p>
 <div class=card><div class=row><b>1. コマンド一発</b><button class=btn onclick="navigator.clipboard.writeText(document.getElementById('c').textContent);this.textContent='コピーしました'">コピー</button></div><pre id=c>{html.escape(cmd)}</pre></div>

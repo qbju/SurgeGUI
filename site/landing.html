@@ -1360,117 +1360,21 @@
         opacity: 1 !important;
       }
     }
-  .app-rail,.app-statusbar{display:none!important}.win-av{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#d4d4d4,#8a8a8a);display:inline-block}.kv-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 8px;border-radius:999px;background:#ecfdf3;color:#067647}.rev-badge{font-size:11px;color:#666;border:1px solid #e5e5e5;border-radius:999px;padding:1px 7px}.rev-badge.on{background:#ecfdf3;color:#067647;border-color:#ecfdf3}.rev-id{font-family:"JetBrains Mono",monospace}</style>
+  .app-rail,.app-statusbar{display:none!important}.win-av{width:26px;height:26px;border-radius:50%;background:linear-gradient(135deg,#d4d4d4,#8a8a8a);display:inline-block}.kv-badge{display:inline-flex;align-items:center;gap:4px;font-size:11px;padding:2px 8px;border-radius:999px;background:#ecfdf3;color:#067647}.rev-badge{font-size:11px;color:#666;border:1px solid #e5e5e5;border-radius:999px;padding:1px 7px}.rev-badge.on{background:#ecfdf3;color:#067647;border-color:#ecfdf3}.rev-id{font-family:"JetBrains Mono",monospace}.demo{position:relative;width:100%;overflow:hidden;border-radius:12px;border:1px solid #eaeaea;background:#fff}.demo iframe{position:absolute;top:0;left:0;width:1280px;border:0;transform-origin:0 0;pointer-events:none}.app-window .demo{border:0;border-radius:0}</style>
 </head>
 <body>
 
   <!-- APP WINDOW -->
   <div class="window-wrap">
-    <div class="app-window" role="region" aria-label="Surge GUI アプリケーションプレビュー">
-      <div class="app-body">
-        <!-- Left Rail -->
-        <aside class="app-rail" aria-label="サイドナビゲーション">
-          <div class="rail-logo" aria-hidden="true">
-            <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-              <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H7"/>
-            </svg>
-          </div>
-          <nav class="rail-nav">
-            <button type="button" class="rail-btn active" aria-label="ホーム">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M3 10.5L12 3l9 7.5"/>
-                <path d="M5 9.5V20a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1V9.5"/>
-              </svg>
-            </button>
-            <button type="button" class="rail-btn" aria-label="アップロード">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M12 16V8"/>
-                <polyline points="8.5 11.5 12 8 15.5 11.5"/>
-                <path d="M20 16.5A4.5 4.5 0 0 0 17.5 8h-1.1A6 6 0 1 0 5 15.2"/>
-              </svg>
-            </button>
-            <button type="button" class="rail-btn" aria-label="ファイルエディタ">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <polyline points="8 6 2 12 8 18"/>
-                <polyline points="16 6 22 12 16 18"/>
-              </svg>
-            </button>
-            <button type="button" class="rail-btn" aria-label="リビジョン一覧">
-              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <line x1="8" y1="6" x2="21" y2="6"/>
-                <line x1="8" y1="12" x2="21" y2="12"/>
-                <line x1="8" y1="18" x2="21" y2="18"/>
-                <circle cx="4" cy="6" r="1"/>
-                <circle cx="4" cy="12" r="1"/>
-                <circle cx="4" cy="18" r="1"/>
-              </svg>
-            </button>
-          </nav>
-        </aside>
-
-        <!-- Main Area -->
-        <div class="app-main">
-          <div class="app-topbar">
-            <div class="topbar-left"><span style="font-weight:600">Surge GUI</span></div><div class="topbar-right"><span class="win-deploy-pill">新規デプロイ</span><span class="win-av" aria-hidden="true"></span></div></div><div class="app-content"><div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:12px"><b style="font-size:18px">プロジェクト</b><span style="font-size:12px;color:#999;border:1px solid #e5e5e5;border-radius:8px;padding:5px 10px;width:140px">検索</span></div>
-            <div class="win-projects">
-              <button type="button" class="win-project-card selected anim-card-init" data-project="sales-page">
-                <div class="win-project-title">sales-page.surge.sh</div><div class="win-project-meta">● 3分前 ・ 4 ファイル ・ 101.2 KB</div>
-              </button>
-
-              <button type="button" class="win-project-card anim-card-init" data-project="design-portfolio">
-                <div class="win-project-title">design-portfolio.surge.sh</div><div class="win-project-meta">● 2日前 ・ 12 ファイル ・ 2.4 MB</div><div class="win-chips"><span class="win-chip">⎇ qbju/portfolio</span></div>
-              </button>
-            </div>
-
-            <div class="upload-box anim-fade-init" id="uploadBox" tabindex="0" role="button" aria-label="フォルダをドロップ">
-              <div class="upload-circle" aria-hidden="true">
-                <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-                  <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H7"/>
-                </svg>
-              </div>
-              <div class="upload-title" id="uploadTitle">フォルダをドロップ</div>
-              <div class="upload-sub" id="uploadSub">またはクリックして選択</div>
-              <div class="upload-progress" id="uploadProgress">
-                <div class="upload-progress-bar" id="uploadProgressBar"></div>
-              </div>
-            </div>
-          </div>
-        </div>
-
-        <!-- Inspector -->
-        <aside class="app-inspector" aria-label="プロジェクト詳細">
-          <div class="inspector-head">
-            <span class="inspector-title">本番デプロイ</span></div>
-
-          <div class="inspector-meta-grid"><div><span class="meta-label">状態</span><span class="meta-val"><span class="kv-badge">● Ready</span></span></div><div><span class="meta-label">公開</span><span class="meta-val">3分前</span></div><div><span class="meta-label">ドメイン</span><span class="meta-val" id="inspDomain">sales-page.surge.sh</span></div><div><span class="meta-label">ファイル</span><span class="meta-val" id="inspSize">4 · 101.2 KB</span></div></div><div class="inspector-rev-title">デプロイ</div>
-          <div class="inspector-rev-list" id="inspRevs"><div class="inspector-rev-row"><span class="rev-id">1764914530000</span><span class="rev-badge on">本番</span></div><div class="inspector-rev-row"><span class="rev-id">1764829082000</span><span class="rev-badge">待機</span></div></div></aside>
-      </div>
-
-      <!-- Bottom Status Bar -->
-      <div class="app-statusbar">
-        <div class="status-left">
-          <span class="violet-dot" aria-hidden="true"></span>
-          <span>Cloudflare Worker</span>
-        </div>
-        <div class="status-right">
-          <span>MIT License</span>
-          <a href="https://github.com/qbju/SurgeGUI" target="_blank" rel="noopener noreferrer">GitHub</a>
-        </div>
-      </div>
+    <div class="app-window" style="padding:0;overflow:hidden;height:auto;min-height:0"><div class="demo" data-h="400"><iframe src="demo.html#/" title="Surge GUI の実際の画面（デモデータ）" loading="lazy" tabindex="-1"></iframe></div></div>
     </div>
-  </div>
 
   <!-- MAIN COLUMN (1066px) -->
   <main class="col">
 
     <!-- HERO -->
     <section class="hero">
-      <div class="wordmark anim-rise-init" data-hero-step="0">
-        <span style="width:20px;height:20px;border-radius:5px;background:#090909;display:inline-flex;align-items:center;justify-content:center;" aria-hidden="true">
-          <svg width="13" height="13" viewBox="0 0 24 24" fill="none" stroke="#ffffff" stroke-width="2.4" stroke-linecap="round" stroke-linejoin="round">
-            <path d="M17 5H9.5a3.5 3.5 0 0 0 0 7h5a3.5 3.5 0 0 1 0 7H7"/>
-          </svg>
-        </span>
+      <div class="wordmark anim-rise-init" data-hero-step="0"><svg viewBox="0 0 32 32" width="20" height="20" aria-hidden="true"><rect width="32" height="32" rx="8" fill="#0a0a0a"/><path d="M9 21.5c2.2 1.7 4.6 2.5 7 2.5 3.6 0 6-1.8 6-4.4 0-2.4-1.7-3.5-5.2-4.3l-1.6-.4c-2-.5-2.7-1-2.7-2 0-1.1 1.1-1.9 2.9-1.9 1.7 0 3.3.6 4.7 1.7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>
         <span>Surge GUI</span>
       </div>
 
@@ -1657,40 +1561,7 @@
             <p class="card-desc">訪問・ユニーク・接続と、過去の日別訪問数を表示。</p>
           </div>
 
-          <div class="chart-panel" id="analyticsPanel" role="img" aria-label="アナリティクスのトラフィック上昇グラフ">
-            <svg class="chart-svg" viewBox="0 0 560 220" preserveAspectRatio="none">
-              <defs>
-                <linearGradient id="violetAreaGrad" x1="0" y1="0" x2="0" y2="1">
-                  <stop offset="0%" stop-color="#8b5cf6" stop-opacity="0.38"/>
-                  <stop offset="65%" stop-color="#a78bfa" stop-opacity="0.10"/>
-                  <stop offset="100%" stop-color="#a78bfa" stop-opacity="0"/>
-                </linearGradient>
-              </defs>
-
-              <!-- Gridlines & Labels -->
-              <g stroke="#2a2a2a" stroke-width="1">
-                <line x1="34" y1="22" x2="548" y2="22"/>
-                <line x1="34" y1="64" x2="548" y2="64"/>
-                <line x1="34" y1="106" x2="548" y2="106"/>
-                <line x1="34" y1="148" x2="548" y2="148"/>
-                <line x1="34" y1="190" x2="548" y2="190"/>
-              </g>
-
-              <g fill="#888888" font-family="JetBrains Mono, monospace" font-size="9" text-anchor="end">
-                <text x="26" y="25">320</text>
-                <text x="26" y="67">240</text>
-                <text x="26" y="109">160</text>
-                <text x="26" y="151">80</text>
-                <text x="26" y="193">0</text>
-              </g>
-
-              <!-- Fill under curve -->
-              <path class="chart-area" d="M 38 176 C 105 170, 145 142, 210 132 C 275 122, 315 86, 385 74 C 450 62, 495 36, 546 28 L 546 190 L 38 190 Z" fill="url(#violetAreaGrad)"/>
-
-              <!-- Rising Curve -->
-              <path id="analyticsCurve" class="chart-curve" d="M 38 176 C 105 170, 145 142, 210 132 C 275 122, 315 86, 385 74 C 450 62, 495 36, 546 28"/>
-            </svg>
-          </div>
+          <div class="demo" data-h="620"><iframe src="demo.html#/p/nova-launch.surge.sh/analytics" title="アナリティクス画面" loading="lazy" tabindex="-1"></iframe></div>
         </div>
 
         <!-- Right Top: 2 stacked cards -->
@@ -1710,53 +1581,7 @@
         <div class="bento-card bento-editor-card">
           <h3 class="card-title">ファイルエディタ</h3>
 
-          <div class="mini-editor" aria-label="JSON ファイルエディタ">
-            <div class="editor-rail" aria-hidden="true">
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/>
-              </svg>
-              <svg width="11" height="11" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round">
-                <circle cx="11" cy="11" r="7"/>
-                <line x1="21" y1="21" x2="16.65" y2="16.65"/>
-              </svg>
-            </div>
-            <div class="editor-code">
-              <div class="code-line"><span class="line-num">1</span><span class="code-violet">{</span></div>
-              <div class="code-line"><span class="line-num">2</span><span>  "name": "site",</span></div>
-              <div class="code-line"><span class="line-num">3</span><span>  "description": "My site",</span></div>
-              <div class="code-line"><span class="line-num">4</span><span>  "lastDeploy": 1715000000</span></div>
-              <div class="code-line"><span class="line-num">5</span><span class="code-violet">}</span></div>
-            </div>
-          </div>
-
-          <div class="mini-tree" aria-label="ファイルツリー">
-            <div class="tree-row selected">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#e6b896" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-              </svg>
-              <span>public</span>
-            </div>
-            <div class="tree-row child">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#d4a972" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-              </svg>
-              <span>assets</span>
-            </div>
-            <div class="tree-row child">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#d4a972" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M3 7a2 2 0 0 1 2-2h4l2 2h8a2 2 0 0 1 2 2v8a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/>
-              </svg>
-              <span>css</span>
-            </div>
-            <div class="tree-row grandchild">
-              <svg width="12" height="12" viewBox="0 0 24 24" fill="none" stroke="#646464" stroke-width="1.75" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true">
-                <path d="M14 2H6a2 2 0 0 0-2 2v16a2 2 0 0 0 2 2h12a2 2 0 0 0 2-2V8z"/>
-                <polyline points="14 2 14 8 20 8"/>
-              </svg>
-              <span>index.html</span>
-            </div>
-          </div>
+          <div class="demo" data-h="700"><iframe src="demo.html#/p/nova-launch.surge.sh/files" title="ファイル画面" loading="lazy" tabindex="-1"></iframe></div>
         </div>
       </div>
     </section>
@@ -2071,5 +1896,5 @@
       }
     })();
   </script>
-</body>
+<script>(()=>{const f=()=>document.querySelectorAll(".demo").forEach(d=>{const h=+d.dataset.h,k=d.clientWidth/1280,i=d.firstChild;i.style.height=h+"px";i.style.transform="scale("+k+")";d.style.height=h*k+"px"});addEventListener("resize",f);f();})()</script></body>
 </html>
