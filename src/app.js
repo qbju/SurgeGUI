@@ -965,6 +965,7 @@ function confirmDlg(title, body, word, label) {
 async function tabSettings(el, d) {
   el.innerHTML = `
     <div class="card sect"><div class="body"><h2>キャッシュ</h2><p>CDN のキャッシュを今すぐ破棄します。</p></div><div class="foot"><span></span><button class="btn sm" id="bust">キャッシュを削除</button></div></div>
+    <div id="pro"></div>
     <div class="card sect" id="certbox"><div class="body"><h2>SSL 証明書</h2><div id="certs" class="mute">読み込み中…</div></div></div>
     <div class="card sect danger"><div class="body"><h2>プロジェクトを削除</h2><p>${esc(d)} を Surge から完全に削除します。元に戻せません。</p></div>
       <div class="foot"><span></span><button class="btn sm dng fill" id="td">削除</button></div></div>`;
@@ -973,10 +974,52 @@ async function tabSettings(el, d) {
     if (!await confirmDlg('プロジェクトを削除', 'すべてのリビジョンが削除されます。', d, '削除する')) return;
     try { await api(`/${d}`, { method: 'DELETE' }); store.link(d, null); toast('削除しました'); go('/'); } catch (e) { toast(e.message); }
   };
+  proFeatures(el.querySelector('#pro'), d);
   api(`/${d}/certs`).then(c => {
     const list = Array.isArray(c) ? c : (c?.certs || []);
     el.querySelector('#certs').innerHTML = list.length ? list.map(x => `<div class="row"><span class="badge ok">有効</span><span class="mono">${esc(x.subject || '')}</span><span class="mute">${x.expInDays != null ? `残り ${esc(x.expInDays)} 日` : esc(x.notAfter || '')}</span></div>`).join('') : '証明書はまだありません';
   }).catch(() => { el.querySelector('#certs').textContent = d.endsWith('.surge.sh') ? '*.surge.sh のワイルドカード証明書で配信中' : '取得できませんでした'; });
+}
+
+// ----- Pro features (AUTH / ROUTER files). Locked with an upgrade prompt on the Free plan. -----
+const LOCK = '<svg viewBox="0 0 24 24" width="13" height="13" fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" aria-hidden="true"><rect x="4" y="11" width="16" height="10" rx="2"/><path d="M8 11V7a4 4 0 0 1 8 0v4"/></svg>';
+const PRO = [
+  { file: 'AUTH', title: 'パスワード保護', desc: 'サイト全体や特定のパスに、パスワードやメールアドレスでのサインインを付けます。',
+    ex: '# パス  許可する人\n/*         viewer:letmein\n/admin/*   you@example.com\n/drafts/*  *@example.com collaborators', doc: 'https://surge.sh/docs/platform/auth' },
+  { file: 'ROUTER', title: 'リダイレクト', desc: '古い URL を新しい URL に転送します（301 / 302 / 307）。',
+    ex: '# コード  元のパス  転送先\n301   /contact          /about\n301   /blog/:slug       /articles/:slug\n307   /code             https://github.com/you/repo', doc: 'https://surge.sh/docs/platform/redirects' },
+];
+async function proFeatures(box, d) {
+  let a = null; try { a = await api('/account'); } catch {}
+  const paid = !!a?.plan && (+a.plan.amount > 0 || (a.plan.name && !/free/i.test(a.plan.name)));
+  box.innerHTML = PRO.map(f => `
+    <div class="card sect pro${paid ? '' : ' locked'}" data-f="${f.file}"><div class="body">
+      <div class="row"><h2 style="margin:0">${esc(f.title)}</h2><span class="badge">${paid ? '' : LOCK}Pro</span><span class="sp"></span><a class="mute" style="font-size:12px" href="${f.doc}" target="_blank" rel="noopener">書き方 ↗</a></div>
+      <p>${esc(f.desc)}</p>
+      <textarea class="input mono" rows="5" spellcheck="false" autocapitalize="off" autocomplete="off" style="height:auto;padding:10px 12px;margin-top:12px;resize:vertical" placeholder="${esc(f.ex)}" disabled></textarea>
+    </div><div class="foot">${paid
+      ? `<span class="mute st" style="font-size:12px">読み込み中…</span><button class="btn sm pri sv" disabled>保存して公開</button>`
+      : `<span class="row" style="font-size:13px;gap:6px">${LOCK}<span>この機能は Surge Pro（$30/月）で使えます。課金してください</span></span><a class="btn sm pri" href="#/account">アップグレード</a>`}</div></div>`).join('');
+  if (!paid) return;
+  let files;
+  try { files = await revFiles(d, await currentRev(d)); }
+  catch (e) { box.querySelectorAll('.st').forEach(x => x.textContent = '現在のファイルを取得できませんでした'); return; }
+  for (const f of PRO) {
+    const card = box.querySelector(`[data-f="${f.file}"]`), ta = card.querySelector('textarea'), st = card.querySelector('.st'), sv = card.querySelector('.sv');
+    const cur = files.find(x => x.path === f.file);
+    ta.value = cur ? await cur.file.text() : ''; ta.disabled = false; const orig = ta.value;
+    const upd = () => { sv.disabled = ta.value === orig; st.textContent = ta.value === orig ? (orig.trim() ? '有効' : '未設定') : '未保存の変更があります'; };
+    ta.oninput = upd; upd();
+    sv.onclick = async () => {
+      sv.disabled = true; ta.disabled = true; st.textContent = '公開中…';
+      try {
+        const next = files.filter(x => x.path !== f.file);
+        if (ta.value.trim()) next.push({ path: f.file, file: new Blob([ta.value.replace(/\s*$/, '\n')]) });
+        await publish(d, next);
+        toast(`${f.title}を更新しました`); proFeatures(box, d);
+      } catch (e) { toast(e.message); ta.disabled = false; upd(); }
+    };
+  }
 }
 
 // ----- account -----

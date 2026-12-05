@@ -37,7 +37,7 @@
     if (u.origin !== location.origin || !u.pathname.startsWith('/api/s/')) return real(input, init);
     const p = u.pathname.replace(/^\/api\/s/, ''), m = (init.method || 'GET').toUpperCase(); let x;
     await new Promise(r => setTimeout(r, 120));
-    if (p === '/account') return J({ email: 'you@example.com', plan: { name: 'Standard' } });
+    if (p === '/account') return J({ email: 'you@example.com', plan: sessionStorage.demoPro ? { name: 'Pro', amount: 3000 } : { name: 'Free', amount: 0 } });
     if (p.startsWith('/list')) return J(projects());
     if ((x = p.match(/^\/([^/]+)\/list$/))) return J(revs(x[1]));
     if ((x = p.match(/^\/([^/]+)\/analytics$/))) return J({ range, traffic: { visits: { t: visits.reduce((a, b) => a + b), s: visits }, uniques: { t: 18240 }, connections: { t: 96112 } } });
