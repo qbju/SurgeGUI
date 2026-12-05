@@ -43,6 +43,10 @@
     if ((x = p.match(/^\/([^/]+)\/analytics$/))) return J({ range, traffic: { visits: { t: visits.reduce((a, b) => a + b), s: visits }, uniques: { t: 18240 }, connections: { t: 96112 } } });
     if ((x = p.match(/^\/([^/]+)\/status$/))) return J({ status: 'live' });
     if (/\/rev\/[^/]+\/pull$/.test(p)) { const b = await tgz(); return new Response(b, { headers: { 'content-type': 'application/gzip', 'content-length': String(b.byteLength) } }); }
+    if ((x = p.match(/^\/([^/]+)\/settings$/)) && (!init.body || init.body === '{}')) return J({ force: 'https', redirect: null, cors: null, hsts: null, ttl: null, private: null });
+    if ((x = p.match(/^\/([^/]+)\/owner$/)) && m === 'GET') return J({ domain: x[1], owner: { account: 'you@example.com' } });
+    if (p === '/orgs' && m === 'GET') return J([]);
+    if ((x = p.match(/^\/([^/]+)\/audit$/))) { const r = revs(x[1])[0]?.rev; return J(Object.fromEntries(['sfo-12', 'jfk-02', 'ams-06', 'nrt-01', 'syd-01'].map(n => [n + '.surge.sh', { rev: r, publicFileCount: 3, publicTotalSize: 2048, cert: { subject: { CN: '*.surge.sh' } } }]))); }
     if (m !== 'GET') return J({ messages: ['デモでは操作できません'] }, 400);
     return J({});
   };
