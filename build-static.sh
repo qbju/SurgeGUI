@@ -16,7 +16,7 @@ import sys,html,os
 root=sys.argv[1]; files=sys.argv[2:]
 css="body{margin:0;font:14px/1.6 -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;color:#0a0a0a;background:#fafafa}a{color:inherit}header{display:flex;gap:16px;align-items:center;padding:14px 24px;border-bottom:1px solid #eaeaea;background:#fff;position:sticky;top:0}header b{flex:1}main{max-width:1000px;margin:24px auto;padding:0 16px}.card{background:#fff;border:1px solid #eaeaea;border-radius:10px;overflow:hidden}.row{display:flex;justify-content:space-between;padding:10px 16px;border-top:1px solid #f0f0f0;text-decoration:none}.row:first-child{border:0}.row:hover{background:#fafafa}.m{color:#666;font-size:12px}pre{margin:0;padding:16px;overflow:auto;font:12.5px/1.55 ui-monospace,SFMono-Regular,Menlo,monospace;tab-size:2}code{font:13px ui-monospace,Menlo,monospace;background:#f2f2f2;padding:2px 6px;border-radius:5px;word-break:break-all}.btn{border:1px solid #eaeaea;border-radius:6px;padding:5px 10px;text-decoration:none;background:#fff;font-size:13px}.btn.pri{background:#0a0a0a;color:#fff;border-color:#0a0a0a}"
 def page(t,body,up):
-  return f"<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{html.escape(t)} · Surge GUI</title><link rel=icon href='{up}favicon.svg'><style>{css}</style><header><b><a href='{up or './'}' style='text-decoration:none'>surgegui</a></b><a class=btn href='https://github.com/qbju/SurgeGUI'>GitHub</a><a class=btn href='{up}surgegui.zip'>Zip</a><a class='btn pri' href='{up}deploy.html'>デプロイ</a></header><main>{body}</main></html>"
+  return f"<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content='width=device-width,initial-scale=1'><title>{html.escape(t)} · Surge GUI</title><link rel=icon href='{up}favicon.svg'><style>{css}</style><header><b><a href='{up}source.html' style='text-decoration:none'>surgegui</a></b><a class=btn href='https://github.com/qbju/SurgeGUI'>GitHub</a><a class=btn href='{up}surgegui.zip'>Zip</a><a class='btn pri' href='{up}deploy.html'>デプロイ</a></header><main>{body}</main></html>"
 def sz(n): return f"{n/1024:.1f} KB" if n>=1024 else f"{n} B"
 rows=""
 for f in files:
@@ -29,7 +29,8 @@ for f in files:
   rows+=f"<a class=row href='{html.escape(f)}.html'><span>{html.escape(f)}</span><span class=m>{sz(n)}</span></a>"
 readme=html.escape(open(os.path.join(root,"README.md"),encoding="utf-8").read())
 body=f"<p><code>git clone https://surgegui.surge.sh/surgegui.git</code></p><div class=card>{rows}</div><div class=card style='margin-top:16px'><pre>{readme}</pre></div>"
-open("out/index.html","w").write(page("source",body,""))
+open("out/source.html","w").write(page("source",body,""))
+import shutil; shutil.copy("site/landing.html","out/index.html")
 cmd="mkdir -p surgegui && curl -fsSo surgegui/_worker.js https://surgegui.surge.sh/dist/_worker.js && npx wrangler pages deploy surgegui --project-name surgegui"
 dep=f"""<h2 style='margin:8px 0 4px'>Cloudflare にデプロイ</h2><p><a href='https://deploy.workers.cloudflare.com/?url=https://github.com/qbju/SurgeGUI'><img alt='Deploy to Cloudflare' src='https://deploy.workers.cloudflare.com/button' height=32></a></p><p class=m>または、ビルド済みの _worker.js を Pages に置く:</p>
 <div class=card><div class=row><b>1. コマンド一発</b><button class=btn onclick="navigator.clipboard.writeText(document.getElementById('c').textContent);this.textContent='コピーしました'">コピー</button></div><pre id=c>{html.escape(cmd)}</pre></div>
