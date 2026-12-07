@@ -21,7 +21,7 @@ export default {
 
 // Optional password gate: set the SITE_PASSWORD secret to lock the whole deployment (cookie, 30 days).
 async function guard(req, url, pass) {
-  if (url.pathname === '/mcp') return null; // MCP carries its own Surge token
+  if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) return null; // MCP carries its own Surge token
   const tok = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sgp:' + pass)))].map((b) => b.toString(16).padStart(2, '0')).join('');
   if ((req.headers.get('cookie') || '').split(/;\s*/).includes('sgp=' + tok)) return null;
   let bad = false;
@@ -36,7 +36,7 @@ async function guard(req, url, pass) {
 }
 async function route(req, url) {
   {
-    if (url.pathname === '/mcp') return mcp(req);
+    if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) return mcp(req, url);
     if (url.pathname.startsWith('/api/s/')) return relay(req, url);
     if (url.pathname === '/api/copy' && req.method === 'POST') return copy(req);
     if (url.pathname === '/api/download' && req.method === 'POST') return download(req);

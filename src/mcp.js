@@ -39,11 +39,12 @@ const TOOLS = [
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, GET, DELETE, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, accept, mcp-protocol-version, mcp-session-id', 'access-control-expose-headers': 'mcp-session-id, www-authenticate' };
 
-export async function mcp(req) {
+export async function mcp(req, url = new URL(req.url)) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return new Response('Use POST (stateless MCP, JSON responses)', { status: 405, headers: { ...CORS, allow: 'POST, OPTIONS' } });
   let msg; try { msg = await req.json(); } catch { return rpcOut({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
-  const token = tokenOf(req);
+  // ChatGPT's web connector can't send headers, so /mcp/<token> is accepted too (use a dedicated, revocable token).
+  const token = tokenOf(req) || (/^\/mcp\/([A-Za-z0-9._-]{8,})\/?$/.exec(url.pathname) || [])[1] || null;
   const batch = Array.isArray(msg), list = batch ? msg : [msg];
   if (list.some(m => m?.method === 'tools/call') && !token) {
     return new Response(JSON.stringify({ jsonrpc: '2.0', id: list[0]?.id ?? null, error: { code: -32001, message: 'Send your Surge token as "Authorization: Bearer <token>" (get one with `surge token`).' } }), { status: 401, headers: { ...CORS, 'content-type': 'application/json', 'www-authenticate': 'Bearer realm="surge"' } });

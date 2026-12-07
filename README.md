@@ -23,6 +23,8 @@ Every deployment also serves an MCP endpoint at `/mcp` (Streamable HTTP, statele
 claude mcp add --transport http surge https://<your-deployment>/mcp --header "Authorization: Bearer $(surge token)"
 ```
 
+ChatGPT (web) can't send headers: add `https://<your-deployment>/mcp/<token>` as a custom MCP server with No authentication. Use a dedicated token you can revoke.
+
 Tools: whoami, list_sites, list_revisions, list_files, read_file, deploy (inline files, optional overlay on the live revision), rollback, set_live_revision, delete_revision, teardown, purge_cache, analytics, get/update_settings, domain_status, issue_certificate, dns_list/add/remove, audit.
 
 ## License
