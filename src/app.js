@@ -95,7 +95,7 @@ function shell(content, crumb = '') {
     e.stopPropagation();
     if (document.querySelector('.menu')) return document.querySelector('.menu').remove();
     const m = document.createElement('div'); m.className = 'menu card';
-    m.innerHTML = `<div class="who"><div class="trunc">${esc(a.email)}</div></div><a href="#/account">アカウント</a><a href="#/tokens">トークン</a><a href="#/orgs">チーム（Org）</a><a href="https://surgegui.surge.sh/" target="_blank" rel="noopener">ソースコード</a><button id="lang">${lang === 'ja' ? 'English' : '日本語'}</button><button id="lo">ログアウト</button>`;
+    m.innerHTML = `<a class="who" href="#/account"><div class="trunc">${esc(a.email)}</div><div class="mute" style="font-size:12px">アカウント設定</div></a><a href="#/tokens">トークン</a><a href="#/orgs">チーム（Org）</a><hr><div class="lr"><button id="lang" class="mute">${lang === 'ja' ? 'English' : '日本語'}</button><button id="lo" class="mute">ログアウト</button></div>`;
     document.querySelector('header.top').append(m);
     m.querySelector('#lo').onclick = () => { store.auth = null; go('/'); };
     m.querySelector('#lang').onclick = () => setLang(lang === 'ja' ? 'en' : 'ja');
@@ -1072,6 +1072,7 @@ async function viewAccount() {
     <div class="card sect"><div class="body"><h2>コードを使う</h2><p>Org の招待コードやドメインの譲渡コードを受け取ったら、ここに入力します。</p>
       <form id="cf" class="row" style="flex-wrap:nowrap;margin-top:12px"><input class="input mono" name="c" placeholder="コード" autocomplete="off" autocapitalize="off" spellcheck="false" required><button class="btn pri" name="go" value="claim">受け取る</button><button class="btn" name="go" value="scrap">取り消す</button></form></div></div>
     <div class="card sect"><div class="body row"><div><h2 style="margin:0">ログアウト</h2></div><span class="sp"></span><button class="btn" id="lo">ログアウト</button></div></div>
+    <p class="mute" style="font-size:13px;margin:20px 0"><a href="https://surgegui.surge.sh/" target="_blank" rel="noopener">Surge GUI のソースコード ↗</a></p>
     <div class="card sect danger"><div class="body"><h2>アカウントを削除</h2><p>Surge アカウントと、すべてのプロジェクトを削除します。元に戻せません。</p></div>
       <div class="foot"><span></span><button class="btn sm dng fill" id="nuke">アカウントを削除</button></div></div>`;
   claimForm(document.getElementById('cf'));

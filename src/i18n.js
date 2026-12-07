@@ -152,6 +152,7 @@ const EN = {
   'リダイレクト': 'Redirects', 'リポジトリ': 'Repository',
   'リモートに新しいコミットがあります。その上に重ねてコミットしますか？': 'The remote has new commits. Commit on top of them?',
   'リンクを取得できませんでした': 'Could not get the link', 'ルートから': 'From root', 'ルートディレクトリ': 'Root directory',
+  'アカウント設定': 'Account settings', 'Surge GUI のソースコード ↗': 'Surge GUI source code ↗',
   'ログアウト': 'Log out', 'ログイン': 'Log in', 'ログインしました': 'Logged in', 'ワークフローをプレビュー': 'Preview workflow',
   'ワークフローを追加中': 'Adding workflow', '一致するプロジェクトはありません': 'No matching projects', '不正なリクエストです': 'Invalid request',
   '中止しました': 'Cancelled', '今すぐデプロイ': 'Deploy now', '任意': 'optional', '作成': 'Create', '先にデプロイしてください': 'Deploy first',
