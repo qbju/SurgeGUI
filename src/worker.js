@@ -15,7 +15,7 @@ export default {
       const gate = await guard(req, url, env.SITE_PASSWORD);
       if (gate) return gate;
     }
-    return route(req, url);
+    return route(req, url, env);
   },
 };
 
@@ -34,9 +34,9 @@ async function guard(req, url, pass) {
   if (url.pathname === '/favicon.svg') return null;
   return new Response(`<!doctype html><html lang=ja><meta charset=utf-8><meta name=viewport content="width=device-width,initial-scale=1"><title>Surge GUI</title><link rel=icon href=/favicon.svg><style>body{margin:0;min-height:100vh;display:grid;place-items:center;font:14px -apple-system,BlinkMacSystemFont,'Segoe UI',sans-serif;background:#fafafa;color:#0a0a0a}form{display:grid;gap:10px;width:260px}input,button{font:inherit;padding:9px 12px;border-radius:6px;border:1px solid #eaeaea}button{background:#0a0a0a;color:#fff;border-color:#0a0a0a}p{margin:0;color:#e00;font-size:12px}</style><form method=post action=/__auth><b>Surge GUI</b><input type=password name=p placeholder="パスワード" autofocus required>${bad ? '<p>パスワードが違います</p>' : ''}<button>続ける</button></form></html>`, { status: 401, headers: { 'content-type': 'text/html; charset=utf-8', 'cache-control': 'no-store', 'x-frame-options': 'DENY' } });
 }
-async function route(req, url) {
+async function route(req, url, env = {}) {
   {
-    if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) return mcp(req, url);
+    if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) return mcp(req, url, env);
     if (url.pathname.startsWith('/api/s/')) return relay(req, url);
     if (url.pathname === '/api/copy' && req.method === 'POST') return copy(req);
     if (url.pathname === '/api/download' && req.method === 'POST') return download(req);

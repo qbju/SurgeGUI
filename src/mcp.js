@@ -39,17 +39,33 @@ const TOOLS = [
 
 const CORS = { 'access-control-allow-origin': '*', 'access-control-allow-methods': 'POST, GET, DELETE, OPTIONS', 'access-control-allow-headers': 'authorization, content-type, accept, mcp-protocol-version, mcp-session-id', 'access-control-expose-headers': 'mcp-session-id, www-authenticate' };
 
-export async function mcp(req, url = new URL(req.url)) {
+// Abuse guard: destructive tools are off unless the deployment sets MCP_DESTRUCTIVE=1; /mcp/ro/... is read-only;
+// writes and new sites are rate-limited per token (best effort, per isolate). Revisions stay, so rollback undoes a bad deploy.
+const DESTRUCTIVE = new Set(['teardown', 'delete_revision', 'dns_remove']);
+const READONLY = new Set(TOOLS.filter(t => t.annotations.readOnlyHint).map(t => t.name));
+const hits = new Map();
+function limited(key, max, ms) {
+  const now = Date.now(), l = (hits.get(key) || []).filter(t => now - t < ms);
+  if (l.length >= max) return true;
+  l.push(now); hits.set(key, l); if (hits.size > 5000) hits.clear(); return false;
+}
+async function tid(t) { return [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode(t)))].slice(0, 8).map(b => b.toString(16).padStart(2, '0')).join(''); }
+
+export async function mcp(req, url = new URL(req.url), env = {}) {
   if (req.method === 'OPTIONS') return new Response(null, { status: 204, headers: CORS });
   if (req.method !== 'POST') return new Response('Use POST (stateless MCP, JSON responses)', { status: 405, headers: { ...CORS, allow: 'POST, OPTIONS' } });
   let msg; try { msg = await req.json(); } catch { return rpcOut({ jsonrpc: '2.0', id: null, error: { code: -32700, message: 'Parse error' } }); }
   // ChatGPT's web connector can't send headers, so /mcp/<token> is accepted too (use a dedicated, revocable token).
-  const token = tokenOf(req) || (/^\/mcp\/([A-Za-z0-9._-]{8,})\/?$/.exec(url.pathname) || [])[1] || null;
+  const pm = /^\/mcp(\/ro)?(?:\/([A-Za-z0-9._-]{8,}))?\/?$/.exec(url.pathname);
+  if (!pm) return new Response('Not found', { status: 404, headers: CORS });
+  const token = tokenOf(req) || pm[2] || null;
+  const mode = { readOnly: !!pm[1] || /^(1|true|read-?only)$/i.test(req.headers.get('x-mcp-read-only') || ''), destructive: env.MCP_DESTRUCTIVE === '1' };
+  const allowed = TOOLS.filter(t => mode.readOnly ? READONLY.has(t.name) : (mode.destructive || !DESTRUCTIVE.has(t.name)));
   const batch = Array.isArray(msg), list = batch ? msg : [msg];
   if (list.some(m => m?.method === 'tools/call') && !token) {
     return new Response(JSON.stringify({ jsonrpc: '2.0', id: list[0]?.id ?? null, error: { code: -32001, message: 'Send your Surge token as "Authorization: Bearer <token>" (get one with `surge token`).' } }), { status: 401, headers: { ...CORS, 'content-type': 'application/json', 'www-authenticate': 'Bearer realm="surge"' } });
   }
-  const out = (await Promise.all(list.map(m => handle(m, token)))).filter(Boolean);
+  const out = (await Promise.all(list.map(m => handle(m, token, allowed, mode)))).filter(Boolean);
   if (!out.length) return new Response(null, { status: 202, headers: CORS });
   return rpcOut(batch ? out : out[0]);
 }
@@ -61,21 +77,26 @@ function tokenOf(req) {
   return null;
 }
 
-async function handle(m, token) {
+async function handle(m, token, allowed, mode) {
   if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return { jsonrpc: '2.0', id: m?.id ?? null, error: { code: -32600, message: 'Invalid Request' } };
   if (m.id === undefined) return null; // notification
   const ok = result => ({ jsonrpc: '2.0', id: m.id, result });
   switch (m.method) {
     case 'initialize': {
       const want = m.params?.protocolVersion;
-      return ok({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'surgegui', title: 'Surge (via SurgeGUI)', version: '0.1.0' }, instructions: 'Manage surge.sh sites: list, deploy files, roll back, settings, domains, DNS. Destructive tools (teardown, delete_revision, dns_remove) are marked; confirm with the user first.' });
+      return ok({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'surgegui', title: 'Surge (via SurgeGUI)', version: '0.1.0' }, instructions: 'Manage surge.sh sites: list, deploy files, roll back, settings, domains, DNS. deploy replaces the whole site unless keep_existing is true; prefer keep_existing for edits and always tell the user the domain before deploying. A bad deploy can be undone with rollback. Never deploy to many new domains.' });
     }
     case 'ping': return ok({});
-    case 'tools/list': return ok({ tools: TOOLS });
+    case 'tools/list': return ok({ tools: allowed });
     case 'tools/call': {
       const { name, arguments: args = {} } = m.params || {};
       if (!TOOLS.some(t => t.name === name)) return { jsonrpc: '2.0', id: m.id, error: { code: -32602, message: `Unknown tool: ${name}` } };
+      if (!allowed.some(t => t.name === name)) return ok({ content: [{ type: 'text', text: `Error: ${name} is disabled on this endpoint (${DESTRUCTIVE.has(name) && !mode.destructive ? 'destructive tools need MCP_DESTRUCTIVE=1 on the deployment' : 'read-only endpoint'}).` }], isError: true });
       try {
+        if (!READONLY.has(name)) {
+          const k = await tid(token);
+          if (limited('w:' + k, 30, 3600e3) || limited('m:' + k, 5, 60e3)) throw new Error('Rate limit: too many write calls (5/min, 30/hour). Wait and try again.');
+        }
         const r = await call(name, args, token);
         return ok({ content: [{ type: 'text', text: typeof r === 'string' ? r : JSON.stringify(r, null, 2) }], ...(r && typeof r === 'object' && !Array.isArray(r) ? { structuredContent: r } : {}) });
       } catch (e) { return ok({ content: [{ type: 'text', text: 'Error: ' + (e.message || String(e)) }], isError: true }); }
@@ -133,7 +154,11 @@ async function call(name, a, token) {
         let old = []; try { old = await pull(await liveRev()); } catch {}
         const set = new Set(files.map(f => f.path)); files = [...old.filter(f => !set.has(f.path) && f.path !== 'CNAME'), ...files];
       }
+      if (files.length > 1000) throw new Error('Too many files for one MCP deploy (max 1000)');
+      const mine = (await api('/list?limit=200')).some(p => p.domain === d);
+      if (!mine && limited('n:' + await tid(token), 3, 3600e3)) throw new Error('Rate limit: at most 3 new sites per hour via MCP');
       const total = files.reduce((n, f) => n + f.data.length, 0);
+      if (total > 20 * 1024 * 1024) throw new Error('Deploy is over 20 MB; use the CLI or the GUI');
       const body = await new Response(new Blob([pack(files)]).stream().pipeThrough(new CompressionStream('gzip'))).arrayBuffer();
       const r = await fetch(`${UPSTREAM}/${d}`, { method: 'PUT', body, headers: { ...base, 'content-type': 'application/gzip', accept: 'application/x-ndjson', 'file-count': String(files.length), 'project-size': String(total) } });
       const t = await r.text(); let info = null, err = null;

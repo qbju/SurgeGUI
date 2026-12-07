@@ -25,6 +25,8 @@ claude mcp add --transport http surge https://<your-deployment>/mcp --header "Au
 
 ChatGPT (web) can't send headers: add `https://<your-deployment>/mcp/<token>` as a custom MCP server with No authentication. Use a dedicated token you can revoke.
 
+Safety: teardown / delete_revision / dns_remove are off unless the deployment sets `MCP_DESTRUCTIVE=1`. `/mcp/ro/<token>` (or header `x-mcp-read-only: 1`) exposes read tools only. Writes are limited to 5/min and 30/hour per token, new sites to 3/hour, deploys to 20 MB / 1000 files. Every deploy keeps the previous revision, so `rollback` undoes it.
+
 Tools: whoami, list_sites, list_revisions, list_files, read_file, deploy (inline files, optional overlay on the live revision), rollback, set_live_revision, delete_revision, teardown, purge_cache, analytics, get/update_settings, domain_status, issue_certificate, dns_list/add/remove, audit.
 
 ## License
