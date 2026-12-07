@@ -5,7 +5,7 @@
 Web UI for [Surge](https://surge.sh): code login, deploys, revisions, custom domains, plans, file editor, GitHub auto-deploy.
 
 - Source: https://github.com/qbju/SurgeGUI · https://surgegui.surge.sh
-- `src/app.js` client SPA · `src/index.html` styles · `src/worker.js` Cloudflare worker (Surge API relay, server-side copy/download; stores nothing)
+- `src/app.js` client SPA · `src/index.html` styles · `src/worker.js` Cloudflare worker (Surge API relay, server-side copy/download; stores nothing) · `src/mcp.js` MCP endpoint
 
 ```sh
 npm i
@@ -14,6 +14,16 @@ npm run deploy             # Cloudflare Workers (wrangler)
 CF_ACCOUNT_ID=... ./deploy.sh   # Cloudflare Pages via API
 ./build-static.sh          # source distribution (out/)
 ```
+
+## MCP
+
+Every deployment also serves an MCP endpoint at `/mcp` (Streamable HTTP, stateless). Pass your Surge token (`surge token`) as a Bearer header; it only passes through.
+
+```sh
+claude mcp add --transport http surge https://<your-deployment>/mcp --header "Authorization: Bearer $(surge token)"
+```
+
+Tools: whoami, list_sites, list_revisions, list_files, read_file, deploy (inline files, optional overlay on the live revision), rollback, set_live_revision, delete_revision, teardown, purge_cache, analytics, get/update_settings, domain_status, issue_certificate, dns_list/add/remove, audit.
 
 ## License
 
