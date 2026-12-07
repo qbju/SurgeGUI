@@ -95,7 +95,7 @@ function shell(content, crumb = '') {
     e.stopPropagation();
     if (document.querySelector('.menu')) return document.querySelector('.menu').remove();
     const m = document.createElement('div'); m.className = 'menu card';
-    m.innerHTML = `<a class="who" href="#/account"><div class="trunc">${esc(a.email)}</div><div class="mute" style="font-size:12px">アカウント設定</div></a><a href="#/tokens">トークン</a><a href="#/orgs">チーム（Org）</a><hr><div class="lr"><button id="lang" class="mute">${lang === 'ja' ? 'English' : '日本語'}</button><button id="lo" class="mute">ログアウト</button></div>`;
+    m.innerHTML = `<a class="who" href="#/account"><div class="trunc">${esc(a.email)}</div><div class="mute" style="font-size:12px">アカウント設定</div></a><a href="#/tokens">トークン</a><a href="#/orgs">チーム（Org）</a><a href="#/mcp">MCP（AI 連携）</a><hr><div class="lr"><button id="lang" class="mute">${lang === 'ja' ? 'English' : '日本語'}</button><button id="lo" class="mute">ログアウト</button></div>`;
     document.querySelector('header.top').append(m);
     m.querySelector('#lo').onclick = () => { store.auth = null; go('/'); };
     m.querySelector('#lang').onclick = () => setLang(lang === 'ja' ? 'en' : 'ja');
@@ -114,6 +114,7 @@ async function route() {
     if (seg[0] === 'new') return viewNew();
     if (seg[0] === 'account') return await viewAccount();
     if (seg[0] === 'tokens') return await viewTokens();
+    if (seg[0] === 'mcp') return viewMcp();
     if (seg[0] === 'orgs') return await viewOrgs(seg[1] ? decodeURIComponent(seg[1]) : null);
     if (seg[0] === 'p' && seg[1]) return await viewProject(decodeURIComponent(seg[1]), seg[2] || 'overview');
     go('/');
@@ -1089,6 +1090,54 @@ async function viewAccount() {
   };
   document.querySelectorAll('[data-plan]').forEach(b => b.onclick = () => openLink('/upgrade/link', { plan: b.dataset.plan }));
   document.getElementById('bill')?.addEventListener('click', () => openLink('/billing/link', {}));
+}
+// ----- MCP -----
+function viewMcp() {
+  shell('', '<b>MCP（AI 連携）</b>');
+  let tok = null, ro = false;
+  const main = document.getElementById('main');
+  main.innerHTML = `
+    <div class="head"><h1>MCP（AI 連携）</h1></div>
+    <p class="mute" style="margin:-8px 0 20px">Claude や ChatGPT などの AI から、サイトの一覧・デプロイ・ロールバック・設定変更ができます。</p>
+    <div class="card sect"><div class="body">
+      <h2>1. 専用トークン</h2>
+      <p>AI ごとに専用トークンを作ると、あとでそれだけ失効できます。</p>
+      <div class="row" style="margin-top:12px"><button class="btn pri" id="mk">MCP 用トークンを作成</button><span class="mute" id="tk" style="font-size:13px">未作成（URL には &lt;トークン&gt; と表示）</span></div>
+    </div></div>
+    <div class="card sect"><div class="body">
+      <h2>2. 権限</h2>
+      <div class="row" style="gap:16px;margin-top:8px">
+        <label class="row" style="gap:6px"><input type="radio" name="md" value="rw" checked> デプロイも許可</label>
+        <label class="row" style="gap:6px"><input type="radio" name="md" value="ro"> 読み取りのみ</label>
+      </div>
+      <p class="mute" style="font-size:13px;margin-top:10px">サイト削除・リビジョン削除・DNS 削除は AI からはできません。書き込みは 1 分 5 回・1 時間 30 回、新しいサイトは 1 時間 3 つまで。変なデプロイはロールバックで戻せます。</p>
+    </div></div>
+    <div class="card sect"><div class="body" id="cfg"></div></div>`;
+  const cp = v => { navigator.clipboard.writeText(v); toast('コピーしました'); };
+  const line = (label, v) => `<div style="margin:12px 0 4px;font-size:13px" class="mute">${label}</div><div class="row" style="flex-wrap:nowrap"><code class="mono trunc" style="flex:1">${esc(v)}</code><button class="btn sm" data-cp="${esc(v)}">コピー</button></div>`;
+  const draw = () => {
+    const base = location.origin + '/mcp' + (ro ? '/ro' : ''), t = tok || (lang === 'ja' ? '<トークン>' : '<token>');
+    const json = JSON.stringify({ mcpServers: { surge: { type: 'http', url: base, headers: { Authorization: 'Bearer ' + t } } } }, null, 2);
+    document.getElementById('cfg').innerHTML = `
+      <h2>3. 接続</h2>
+      <h3 style="margin:16px 0 0;font-size:14px">ChatGPT</h3>
+      <p class="mute" style="font-size:13px">カスタム MCP サーバーとして追加し、認証は「なし」にします。</p>
+      ${line('サーバー URL', base + '/' + t)}
+      <h3 style="margin:22px 0 0;font-size:14px">Claude・Cursor・VS Code など</h3>
+      ${line('URL', base)}${line('ヘッダー', 'Authorization: Bearer ' + t)}
+      <div style="margin:12px 0 4px;font-size:13px" class="mute">設定 JSON</div>
+      <div style="position:relative"><pre class="mono" style="margin:0;padding:12px;background:var(--bg2);border-radius:8px;overflow:auto;font-size:12px">${esc(json)}</pre><button class="btn sm" data-cp="${esc(json)}" style="position:absolute;top:8px;right:8px">コピー</button></div>
+      ${tok ? '' : '<p class="mute" style="font-size:13px;margin-top:12px">トークンを作ると、ここに入った状態でコピーできます。</p>'}`;
+    main.querySelectorAll('[data-cp]').forEach(b => b.onclick = () => cp(b.dataset.cp));
+  };
+  main.querySelectorAll('[name=md]').forEach(r => r.onchange = () => { ro = r.value === 'ro' && r.checked; draw(); });
+  document.getElementById('mk').onclick = async ev => {
+    ev.target.disabled = true;
+    try { const r = await api('/token', { method: 'POST', body: { msg: 'MCP ' + new Date().toISOString().slice(0, 10) } }); tok = r.token;
+      document.getElementById('tk').textContent = '作成しました（この画面を閉じると再表示できません。不要になったらトークン画面で失効）'; draw(); }
+    catch (e) { toast(e.message); ev.target.disabled = false; }
+  };
+  draw();
 }
 async function viewTokens() {
   shell('<div class="skel" style="width:30%"></div>', '<b>トークン</b>');
