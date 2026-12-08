@@ -16,11 +16,12 @@ const TOOLS = [
   ['list_revisions', 'List the deploy history of a site. The live one has current: true.', obj({ domain: DOMAIN }, ['domain']), RO],
   ['list_files', 'List the files of a revision (default: the live one).', obj({ domain: DOMAIN, rev: REV }, ['domain']), RO],
   ['read_file', 'Read one file from a revision (default: the live one). Text is returned as-is, binary as base64.', obj({ domain: DOMAIN, path: { type: 'string' }, rev: REV }, ['domain', 'path']), RO],
-  ['deploy', 'Publish files to a domain (creates the site if the name is free). Replaces the whole site unless keep_existing is true, which overlays these files on the live revision.', obj({
+  ['deploy', 'Publish files to a domain (creates the site if the name is free). Send either files (each {path, content}) or zip_base64 (a whole .zip, base64), or both (files override zip entries). Replaces the whole site unless keep_existing is true, which overlays these files on the live revision.', obj({
     domain: DOMAIN,
-    files: { type: 'array', minItems: 1, items: obj({ path: { type: 'string', description: 'e.g. index.html or css/app.css' }, content: { type: 'string' }, encoding: { type: 'string', enum: ['utf8', 'base64'], default: 'utf8' } }, ['path', 'content']) },
+    files: { type: 'array', items: obj({ path: { type: 'string', description: 'Relative path, e.g. index.html or css/app.css' }, content: { type: 'string' }, encoding: { type: 'string', enum: ['utf8', 'base64'], default: 'utf8' } }, ['path', 'content']) },
+    zip_base64: { type: 'string', description: 'A .zip of the whole site, base64-encoded. If every entry sits in one top folder (e.g. dist/), that folder becomes the site root.' },
     keep_existing: { type: 'boolean', default: false },
-  }, ['domain', 'files']), WR],
+  }, ['domain']), WR],
   ['rollback', 'Make the previous revision live.', obj({ domain: DOMAIN }, ['domain']), WR],
   ['set_live_revision', 'Make a specific revision live.', obj({ domain: DOMAIN, rev: REV }, ['domain', 'rev']), WR],
   ['delete_revision', 'Delete a revision that is not live.', obj({ domain: DOMAIN, rev: REV }, ['domain', 'rev']), DEL],
@@ -84,7 +85,7 @@ async function handle(m, token, allowed, mode) {
   switch (m.method) {
     case 'initialize': {
       const want = m.params?.protocolVersion;
-      return ok({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'surgegui', title: 'Surge (via SurgeGUI)', version: '0.1.0' }, instructions: 'Manage surge.sh sites: list, deploy files, roll back, settings, domains, DNS. deploy replaces the whole site unless keep_existing is true; prefer keep_existing for edits and always tell the user the domain before deploying. A bad deploy can be undone with rollback. Never deploy to many new domains.' });
+      return ok({ protocolVersion: PROTOCOLS.includes(want) ? want : PROTOCOLS[0], capabilities: { tools: { listChanged: false } }, serverInfo: { name: 'surgegui', title: 'Surge (via SurgeGUI)', version: '0.1.0' }, instructions: 'Manage surge.sh sites: list, deploy files (or a whole zip via zip_base64), roll back, settings, domains, DNS. deploy replaces the whole site unless keep_existing is true; prefer keep_existing for edits and always tell the user the domain before deploying. A bad deploy can be undone with rollback. Never deploy to many new domains.' });
     }
     case 'ping': return ok({});
     case 'tools/list': return ok({ tools: allowed });
@@ -148,8 +149,9 @@ async function call(name, a, token) {
       return text !== null && !/\0/.test(text) ? text : { path: p, encoding: 'base64', content: b64(f.data) };
     }
     case 'deploy': {
-      let files = (a.files || []).map(f => ({ path: String(f.path || '').replace(/^\.?\/+/, ''), data: f.encoding === 'base64' ? unb64(f.content) : new TextEncoder().encode(String(f.content ?? '')) }));
-      if (!files.length || files.some(f => !f.path || f.path.includes('..'))) throw new Error('files need relative paths');
+      let files = [...(a.zip_base64 ? await unzip(unb64(String(a.zip_base64).replace(/^data:[^,]*,/, '').replace(/\s+/g, ''))) : []), ...normFiles(a.files)];
+      const seen = new Map(); for (const f of files) seen.set(f.path, f); files = [...seen.values()];
+      if (!files.length) throw new Error('Nothing to deploy: send files [{path, content}] or zip_base64');
       if (a.keep_existing) {
         let old = []; try { old = await pull(await liveRev()); } catch {}
         const set = new Set(files.map(f => f.path)); files = [...old.filter(f => !set.has(f.path) && f.path !== 'CNAME'), ...files];
@@ -189,6 +191,58 @@ async function call(name, a, token) {
     }
   }
   throw new Error('unknown tool');
+}
+
+// ----- deploy input helpers -----
+// Accepts what clients actually send: [{path|name|filename|file, content|data|text, encoding}], an object map {"index.html": "..."}, or a JSON string of either.
+function cleanPath(p) {
+  p = String(p ?? '').replace(/\\/g, '/').replace(/^[a-zA-Z]:\//, '').replace(/^(\.?\/)+/, '');
+  if (!p || p.endsWith('/') || p.split('/').some(seg => seg === '..' || seg === '')) return null;
+  return p;
+}
+function normFiles(input) {
+  if (input == null) return [];
+  if (typeof input === 'string') { try { input = JSON.parse(input); } catch { throw new Error('files must be an array of {path, content}'); } }
+  const list = Array.isArray(input) ? input : Object.entries(input).map(([path, v]) => (v && typeof v === 'object' ? { path, ...v } : { path, content: v }));
+  return list.map((f, i) => {
+    const raw = f?.path ?? f?.name ?? f?.filename ?? f?.file ?? f?.filePath;
+    const path = cleanPath(raw);
+    if (!path) throw new Error(`files[${i}]: needs a relative path like "index.html" (got ${raw === undefined ? 'no path; keys were ' + JSON.stringify(Object.keys(f || {})) : JSON.stringify(raw)})`);
+    const content = f.content ?? f.data ?? f.text ?? f.body ?? '';
+    const enc = String(f.encoding || '').toLowerCase();
+    const data = enc === 'base64' || enc === 'b64' ? unb64(String(content).replace(/^data:[^,]*,/, '').replace(/\s+/g, '')) : new TextEncoder().encode(String(content));
+    return { path, data };
+  });
+}
+// Minimal zip reader (stored + deflate) using the central directory; strips a single shared top folder.
+async function unzip(u8) {
+  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); const dec = new TextDecoder();
+  let eocd = -1; for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
+  if (eocd < 0) throw new Error('zip_base64 is not a valid zip (no end-of-directory record)');
+  const n = dv.getUint16(eocd + 10, true); let off = dv.getUint32(eocd + 16, true); const out = [];
+  if (n > 1000) throw new Error('Too many files for one MCP deploy (max 1000)');
+  let total = 0;
+  for (let k = 0; k < n; k++) {
+    if (dv.getUint32(off, true) !== 0x02014b50) throw new Error('zip central directory is corrupt');
+    const flags = dv.getUint16(off + 8, true), method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true), usize = dv.getUint32(off + 24, true);
+    const nl = dv.getUint16(off + 28, true), xl = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true), lho = dv.getUint32(off + 42, true);
+    const name = dec.decode(u8.subarray(off + 46, off + 46 + nl)); off += 46 + nl + xl + cl;
+    if (name.endsWith('/') || /(^|\/)__MACOSX\//.test(name) || /(^|\/)\.DS_Store$/.test(name)) continue;
+    if (flags & 1) throw new Error(`${name}: encrypted zips are not supported`);
+    if (csize === 0xffffffff || usize === 0xffffffff) throw new Error('zip64 archives are not supported');
+    total += usize; if (total > 20 * 1024 * 1024) throw new Error('Deploy is over 20 MB; use the CLI or the GUI');
+    const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
+    const comp = u8.subarray(start, start + csize);
+    let data;
+    if (method === 0) data = comp.slice();
+    else if (method === 8) data = new Uint8Array(await new Response(new Blob([comp]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
+    else throw new Error(`${name}: zip compression method ${method} is not supported (use deflate or store)`);
+    const path = cleanPath(name); if (!path) throw new Error(`zip entry has an unsafe path: ${JSON.stringify(name)}`);
+    out.push({ path, data });
+  }
+  const tops = new Set(out.map(f => f.path.includes('/') ? f.path.split('/')[0] : ''));
+  if (out.length && tops.size === 1 && !tops.has('')) { const pre = [...tops][0].length + 1; out.forEach(f => { f.path = f.path.slice(pre); }); }
+  return out;
 }
 
 // ----- tar helpers (USTAR + GNU LongLink, "project/" prefix as the CLI sends) -----
