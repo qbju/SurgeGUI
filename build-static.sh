@@ -5,7 +5,7 @@ cd "$(dirname "$0")"
 ./build.sh >/dev/null
 rm -rf out && mkdir -p out/dist && cp dist/_worker.js out/dist/_worker.js
 node -e "const s=require('fs').readFileSync('src/worker.js','utf8');require('fs').writeFileSync('out/favicon.svg',s.match(/const ICON = \`([^\`]+)\`/)[1])"
-FILES="README.md LICENSE wrangler.jsonc package.json package-lock.json .gitignore build.sh build-static.sh deploy.sh src/app.js src/i18n.js src/index.html src/worker.js src/fmt.js"
+FILES="README.md LICENSE wrangler.jsonc package.json package-lock.json .gitignore build.sh build-static.sh deploy.sh src/app.js src/i18n.js src/index.html src/worker.js src/fmt.js src/mcp.js src/tar.js test/tar.test.mjs test/mcp.test.mjs"
 T=$(mktemp -d); mkdir -p $T/surgegui
 for f in $FILES; do mkdir -p "$T/surgegui/$(dirname $f)"; cp "$f" "$T/surgegui/$f"; done
 (cd $T/surgegui && git init -q -b main && git add -A && git -c user.name="Surge GUI" -c user.email="noreply@surgegui.surge.sh" commit -qm "Surge GUI $(date -u +%F)")
@@ -31,7 +31,7 @@ readme=html.escape(open(os.path.join(root,"README.md"),encoding="utf-8").read())
 body=f"<p><code>git clone https://surgegui.surge.sh/surgegui.git</code></p><div class=card>{rows}</div><div class=card style='margin-top:16px'><pre>{readme}</pre></div>"
 open("out/source.html","w").write(page("source",body,""))
 import shutil; shutil.copy("site/landing.html","out/index.html")
-app=open("dist/index.html.txt").read(); shim=open("site/demo-shim.js").read()
+js=open("dist/app.js.txt").read().replace("</script","<\\/script"); app=open("dist/index.html.txt").read().replace('<script src="/app.js?v=/*BUILD*/" defer></script>', "<script>"+js+"</script>"); shim=open("site/demo-shim.js").read()
 open("out/demo.html","w").write(app.replace("<head>","<head><meta name=robots content=noindex><script>"+shim+"</script>",1))
 shutil.copy("dist/fmt.js.txt","out/fmt.js")
 cmd="mkdir -p surgegui && curl -fsSo surgegui/_worker.js https://surgegui.surge.sh/dist/_worker.js && npx wrangler pages deploy surgegui --project-name surgegui"

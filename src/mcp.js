@@ -1,3 +1,4 @@
+import { pack, untar, unzip, cleanPath, bytesToB64, b64ToBytes } from './tar.js';
 // MCP endpoint (Streamable HTTP, stateless, JSON responses) so AI clients can drive Surge through this deployment.
 // Auth: "Authorization: Bearer <surge token>" (or Basic token:<surge token>). The token only passes through, as with /api/s.
 const UPSTREAM = 'https://surge.surge.sh';
@@ -78,7 +79,7 @@ function tokenOf(req) {
   return null;
 }
 
-async function handle(m, token, allowed, mode) {
+export async function handle(m, token, allowed, mode) {
   if (!m || m.jsonrpc !== '2.0' || typeof m.method !== 'string') return { jsonrpc: '2.0', id: m?.id ?? null, error: { code: -32600, message: 'Invalid Request' } };
   if (m.id === undefined) return null; // notification
   const ok = result => ({ jsonrpc: '2.0', id: m.id, result });
@@ -120,7 +121,7 @@ function S(token) {
   };
   return { api, base };
 }
-const dom = d => { d = String(d || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); if (!d.includes('.')) d += '.surge.sh'; if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) throw new Error('Invalid domain'); return d; };
+export const dom = d => { d = String(d || '').trim().toLowerCase().replace(/^https?:\/\//, '').replace(/\/.*$/, ''); if (!d.includes('.')) d += '.surge.sh'; if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(d)) throw new Error('Invalid domain'); return d; };
 const revId = r => { if (!/^\d+$/.test(String(r))) throw new Error('Invalid revision id'); return String(r); };
 
 async function call(name, a, token) {
@@ -146,10 +147,10 @@ async function call(name, a, token) {
       const f = (await pull(rev)).find(x => x.path === p); if (!f) throw new Error(`${p} not found in rev ${rev}`);
       if (f.data.length > 512 * 1024) throw new Error(`File is ${f.data.length} bytes; limit is 512 KB`);
       let text = null; try { text = new TextDecoder('utf-8', { fatal: true }).decode(f.data); } catch {}
-      return text !== null && !/\0/.test(text) ? text : { path: p, encoding: 'base64', content: b64(f.data) };
+      return text !== null && !/\0/.test(text) ? text : { path: p, encoding: 'base64', content: bytesToB64(f.data) };
     }
     case 'deploy': {
-      let files = [...(a.zip_base64 ? await unzip(unb64(String(a.zip_base64).replace(/^data:[^,]*,/, '').replace(/\s+/g, ''))) : []), ...normFiles(a.files)];
+      let files = [...(a.zip_base64 ? await unzip(b64ToBytes(a.zip_base64)) : []), ...normFiles(a.files)];
       const seen = new Map(); for (const f of files) seen.set(f.path, f); files = [...seen.values()];
       if (!files.length) throw new Error('Nothing to deploy: send files [{path, content}] or zip_base64');
       if (a.keep_existing) {
@@ -195,12 +196,7 @@ async function call(name, a, token) {
 
 // ----- deploy input helpers -----
 // Accepts what clients actually send: [{path|name|filename|file, content|data|text, encoding}], an object map {"index.html": "..."}, or a JSON string of either.
-function cleanPath(p) {
-  p = String(p ?? '').replace(/\\/g, '/').replace(/^[a-zA-Z]:\//, '').replace(/^(\.?\/)+/, '');
-  if (!p || p.endsWith('/') || p.split('/').some(seg => seg === '..' || seg === '')) return null;
-  return p;
-}
-function normFiles(input) {
+export function normFiles(input) {
   if (input == null) return [];
   if (typeof input === 'string') { try { input = JSON.parse(input); } catch { throw new Error('files must be an array of {path, content}'); } }
   const list = Array.isArray(input) ? input : Object.entries(input).map(([path, v]) => (v && typeof v === 'object' ? { path, ...v } : { path, content: v }));
@@ -210,76 +206,7 @@ function normFiles(input) {
     if (!path) throw new Error(`files[${i}]: needs a relative path like "index.html" (got ${raw === undefined ? 'no path; keys were ' + JSON.stringify(Object.keys(f || {})) : JSON.stringify(raw)})`);
     const content = f.content ?? f.data ?? f.text ?? f.body ?? '';
     const enc = String(f.encoding || '').toLowerCase();
-    const data = enc === 'base64' || enc === 'b64' ? unb64(String(content).replace(/^data:[^,]*,/, '').replace(/\s+/g, '')) : new TextEncoder().encode(String(content));
+    const data = enc === 'base64' || enc === 'b64' ? b64ToBytes(content) : new TextEncoder().encode(String(content));
     return { path, data };
   });
 }
-// Minimal zip reader (stored + deflate) using the central directory; strips a single shared top folder.
-async function unzip(u8) {
-  const dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); const dec = new TextDecoder();
-  let eocd = -1; for (let i = u8.length - 22; i >= Math.max(0, u8.length - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
-  if (eocd < 0) throw new Error('zip_base64 is not a valid zip (no end-of-directory record)');
-  const n = dv.getUint16(eocd + 10, true); let off = dv.getUint32(eocd + 16, true); const out = [];
-  if (n > 1000) throw new Error('Too many files for one MCP deploy (max 1000)');
-  let total = 0;
-  for (let k = 0; k < n; k++) {
-    if (dv.getUint32(off, true) !== 0x02014b50) throw new Error('zip central directory is corrupt');
-    const flags = dv.getUint16(off + 8, true), method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true), usize = dv.getUint32(off + 24, true);
-    const nl = dv.getUint16(off + 28, true), xl = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true), lho = dv.getUint32(off + 42, true);
-    const name = dec.decode(u8.subarray(off + 46, off + 46 + nl)); off += 46 + nl + xl + cl;
-    if (name.endsWith('/') || /(^|\/)__MACOSX\//.test(name) || /(^|\/)\.DS_Store$/.test(name)) continue;
-    if (flags & 1) throw new Error(`${name}: encrypted zips are not supported`);
-    if (csize === 0xffffffff || usize === 0xffffffff) throw new Error('zip64 archives are not supported');
-    total += usize; if (total > 20 * 1024 * 1024) throw new Error('Deploy is over 20 MB; use the CLI or the GUI');
-    const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
-    const comp = u8.subarray(start, start + csize);
-    let data;
-    if (method === 0) data = comp.slice();
-    else if (method === 8) data = new Uint8Array(await new Response(new Blob([comp]).stream().pipeThrough(new DecompressionStream('deflate-raw'))).arrayBuffer());
-    else throw new Error(`${name}: zip compression method ${method} is not supported (use deflate or store)`);
-    const path = cleanPath(name); if (!path) throw new Error(`zip entry has an unsafe path: ${JSON.stringify(name)}`);
-    out.push({ path, data });
-  }
-  const tops = new Set(out.map(f => f.path.includes('/') ? f.path.split('/')[0] : ''));
-  if (out.length && tops.size === 1 && !tops.has('')) { const pre = [...tops][0].length + 1; out.forEach(f => { f.path = f.path.slice(pre); }); }
-  return out;
-}
-
-// ----- tar helpers (USTAR + GNU LongLink, "project/" prefix as the CLI sends) -----
-function pack(files) {
-  const enc = new TextEncoder(); const parts = [];
-  const oct = (n, len) => n.toString(8).padStart(len - 1, '0') + '\0';
-  const header = (name, size, type) => {
-    const hd = new Uint8Array(512);
-    const put = (v, off, len) => hd.set((typeof v === 'string' ? enc.encode(v) : v).slice(0, len), off);
-    put(name, 0, 100); put('0000644\0', 100, 8); put(oct(0, 8), 108, 8); put(oct(0, 8), 116, 8);
-    put(oct(size, 12), 124, 12); put(oct(Math.floor(Date.now() / 1000), 12), 136, 12); put('        ', 148, 8); put(type, 156, 1); put('ustar  \0', 257, 8);
-    let sum = 0; for (const b of hd) sum += b; put(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8);
-    return hd;
-  };
-  const pad = n => { const p = (512 - n % 512) % 512; if (p) parts.push(new Uint8Array(p)); };
-  for (const f of files) {
-    const full = enc.encode('project/' + f.path);
-    if (full.length > 100) { const ln = new Uint8Array(full.length + 1); ln.set(full); parts.push(header('././@LongLink', ln.length, 'L'), ln); pad(ln.length); }
-    parts.push(header(full.subarray(0, 100), f.data.length, '0'), f.data); pad(f.data.length);
-  }
-  parts.push(new Uint8Array(1024));
-  return new Blob(parts);
-}
-function untar(buf) {
-  const dec = new TextDecoder(); const out = [];
-  const str = (o, l) => { const b = buf.subarray(o, o + l); const z = b.indexOf(0); return dec.decode(z < 0 ? b : b.subarray(0, z)); };
-  let off = 0, longName = null;
-  while (off + 512 <= buf.length) {
-    if (buf.subarray(off, off + 512).every(b => b === 0)) break;
-    const size = parseInt(str(off + 124, 12).trim() || '0', 8); const type = String.fromCharCode(buf[off + 156] || 48);
-    let name = str(off, 100); const pre = str(off + 345, 155); if (pre) name = pre + '/' + name;
-    const data = buf.subarray(off + 512, off + 512 + size);
-    if (type === 'L') longName = dec.decode(data).replace(/\0+$/, '');
-    else if (type === '0' || type === '\0') { out.push({ path: (longName || name).replace(/^\.?\//, ''), data }); longName = null; }
-    off += 512 + Math.ceil(size / 512) * 512;
-  }
-  return out;
-}
-function b64(u8) { let s = ''; for (let i = 0; i < u8.length; i += 0x8000) s += String.fromCharCode(...u8.subarray(i, i + 0x8000)); return btoa(s); }
-function unb64(s) { const b = atob(String(s || '')); const u = new Uint8Array(b.length); for (let i = 0; i < b.length; i++) u[i] = b.charCodeAt(i); return u; }

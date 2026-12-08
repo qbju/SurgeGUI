@@ -2,10 +2,13 @@
 // Nothing is stored here; credentials only pass through.
 import HTML from './index.html.txt';
 import FMT from './fmt.js.txt';
+import APP from './app.js.txt';
 import { mcp } from './mcp.js';
 
 const UPSTREAM = 'https://surge.surge.sh';
 const PASS_REQ = ['authorization', 'content-type', 'accept', 'version', 'file-count', 'project-size', 'carry-ticket', 'argv'];
+// Build id: build.sh defines __BUILD__ as a SHA-256 of every shipped file; the fallback only covers unbundled runs.
+const BUILD = typeof __BUILD__ === 'string' ? __BUILD__ : String(HTML.length + APP.length + FMT.length);
 const PASS_RES = ['content-type', 'reason', 'x-total-count'];
 
 export default {
@@ -20,14 +23,36 @@ export default {
 };
 
 // Optional password gate: set the SITE_PASSWORD secret to lock the whole deployment (cookie, 30 days).
+// The cookie is a random session id + expiry, signed with HMAC-SHA256 under a key derived from the password with PBKDF2,
+// so every login gets a different cookie and a leaked cookie is costly to brute-force. Use a long random password anyway.
+let gateKey = null, gateFor = null;
+async function gateHmac(pass) {
+  if (gateFor !== pass) {
+    const enc = new TextEncoder();
+    const base = await crypto.subtle.importKey('raw', enc.encode(pass), 'PBKDF2', false, ['deriveKey']);
+    gateKey = await crypto.subtle.deriveKey({ name: 'PBKDF2', hash: 'SHA-256', salt: enc.encode('surgegui-site-gate-v2'), iterations: 100000 }, base, { name: 'HMAC', hash: 'SHA-256', length: 256 }, false, ['sign', 'verify']);
+    gateFor = pass;
+  }
+  return gateKey;
+}
+const hex = u8 => [...new Uint8Array(u8)].map(b => b.toString(16).padStart(2, '0')).join('');
+const unhex = s => new Uint8Array((s.match(/../g) || []).map(h => parseInt(h, 16)));
+async function gateCookie(pass) {
+  const id = hex(crypto.getRandomValues(new Uint8Array(16))), exp = Math.floor(Date.now() / 1000) + 2592000, msg = `${id}.${exp}`;
+  return `${msg}.${hex(await crypto.subtle.sign('HMAC', await gateHmac(pass), new TextEncoder().encode(msg)))}`;
+}
+async function gateValid(pass, v) {
+  const m = /^([0-9a-f]{32})\.(\d{1,12})\.([0-9a-f]{64})$/.exec(v || ''); if (!m || +m[2] < Date.now() / 1000) return false;
+  return crypto.subtle.verify('HMAC', await gateHmac(pass), unhex(m[3]), new TextEncoder().encode(`${m[1]}.${m[2]}`));
+}
 async function guard(req, url, pass) {
   if (url.pathname === '/mcp' || url.pathname.startsWith('/mcp/')) return null; // MCP carries its own Surge token
-  const tok = [...new Uint8Array(await crypto.subtle.digest('SHA-256', new TextEncoder().encode('sgp:' + pass)))].map((b) => b.toString(16).padStart(2, '0')).join('');
-  if ((req.headers.get('cookie') || '').split(/;\s*/).includes('sgp=' + tok)) return null;
+  const ck = (req.headers.get('cookie') || '').split(/;\s*/).find(c => c.startsWith('sgp='));
+  if (ck && await gateValid(pass, ck.slice(4))) return null;
   let bad = false;
   if (url.pathname === '/__auth' && req.method === 'POST') {
     const f = await req.formData().catch(() => null);
-    if (f && f.get('p') === pass) return new Response(null, { status: 303, headers: { location: '/', 'set-cookie': `sgp=${tok}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax` } });
+    if (f && f.get('p') === pass) return new Response(null, { status: 303, headers: { location: '/', 'set-cookie': `sgp=${await gateCookie(pass)}; Path=/; Max-Age=2592000; HttpOnly; Secure; SameSite=Lax` } });
     bad = true;
   }
   if (url.pathname.startsWith('/api/')) return new Response('locked', { status: 401 });
@@ -40,20 +65,21 @@ async function route(req, url, env = {}) {
     if (url.pathname.startsWith('/api/s/')) return relay(req, url);
     if (url.pathname === '/api/copy' && req.method === 'POST') return copy(req);
     if (url.pathname === '/api/download' && req.method === 'POST') return download(req);
+    if (url.pathname === '/app.js') return new Response(APP, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': url.searchParams.get('v') === BUILD ? 'public, max-age=31536000, immutable' : 'no-cache' } });
     if (url.pathname === '/fmt.js') return new Response(FMT, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400' } });
     if (url.pathname === '/favicon.svg') {
       return new Response(ICON, { headers: { 'content-type': 'image/svg+xml', 'cache-control': 'public, max-age=86400' } });
     }
     // New build → tell the browser to drop its cached copy of this origin once (login in localStorage is kept).
     const fresh = (req.headers.get('cookie') || '').includes('sgv=' + BUILD);
-    return new Response(HTML, {
+    return new Response(HTML.replace('/*BUILD*/', BUILD), {
       headers: {
         ...(fresh ? {} : { 'clear-site-data': '"cache"', 'set-cookie': `sgv=${BUILD}; Path=/; Max-Age=31536000; Secure; SameSite=Lax` }),
         'content-type': 'text/html; charset=utf-8',
         'cache-control': 'no-store',
         'x-frame-options': 'DENY',
         'referrer-policy': 'no-referrer',
-        'content-security-policy': "default-src 'self'; script-src 'self' 'unsafe-inline'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; frame-src https:; frame-ancestors 'none'",
+        'content-security-policy': "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; connect-src 'self' https://api.github.com; img-src 'self' data: blob:; frame-src https:; frame-ancestors 'none'",
       },
     });
   }
@@ -72,8 +98,10 @@ function signupLimited(req, ip) {
 }
 
 async function relay(req, url) {
-  const path = url.pathname.slice('/api/s'.length) + url.search;
-  if (req.method === 'POST' && url.pathname === '/api/s/token' && signupLimited(req, req.headers.get('cf-connecting-ip'))) return Response.json({ messages: ['試行回数が多すぎます。1時間ほど待ってください'] }, { status: 429 });
+  // Collapse repeated/trailing slashes so /api/s//token or /api/s/token/ can't dodge the signup limit (and reach Surge the same way).
+  const norm = ('/' + url.pathname.split('/').filter(Boolean).join('/')).replace(/^\/api\/s(?=\/|$)/, '') || '/';
+  const path = norm + url.search;
+  if (req.method === 'POST' && norm === '/token' && signupLimited(req, req.headers.get('cf-connecting-ip'))) return Response.json({ messages: ['試行回数が多すぎます。1時間ほど待ってください'] }, { status: 429 });
   const headers = new Headers();
   for (const k of PASS_REQ) { const v = req.headers.get(k); if (v) headers.set(k, v); }
   headers.set('user-agent', 'surgegui/0.1');
@@ -119,7 +147,7 @@ async function copy(req) {
 async function download(req) {
   const fd = await req.formData().catch(() => null);
   const token = fd?.get('token'), d = fd?.get('domain'); let rev = fd?.get('rev') || '';
-  const fail = (m, s = 400) => new Response(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><body style="font:15px system-ui;padding:32px">${m}<p><a href="/">戻る</a>`, { status: s, headers: { 'content-type': 'text/html; charset=utf-8' } });
+  const fail = (m, s = 400) => new Response(`<!doctype html><meta charset=utf-8><meta name=viewport content="width=device-width"><body style="font:15px system-ui;padding:32px">${escHtml(m)}<p><a href="/">戻る</a>`, { status: s, headers: { 'content-type': 'text/html; charset=utf-8' } });
   if (!token || !/^[a-z0-9.-]+$/.test(d || '') || (rev && !/^\d+$/.test(rev))) return fail('不正なリクエストです');
   const h = { authorization: 'Basic ' + btoa('token:' + token), version: '0.58.1', 'user-agent': 'surgegui/0.1' };
   if (!rev) {
@@ -133,5 +161,6 @@ async function download(req) {
   return new Response(src.body, { headers: out });
 }
 
-const BUILD = (() => { let h = 0; for (let i = 0; i < HTML.length; i += 7) h = (h * 31 + HTML.charCodeAt(i)) | 0; return (h >>> 0).toString(36); })();
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0a0a0a"/><path d="M9 21.5c2.2 1.7 4.6 2.5 7 2.5 3.6 0 6-1.8 6-4.4 0-2.4-1.7-3.5-5.2-4.3l-1.6-.4c-2-.5-2.7-1-2.7-2 0-1.1 1.1-1.9 2.9-1.9 1.7 0 3.3.6 4.7 1.7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>`;
+
+function escHtml(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }

@@ -32,3 +32,13 @@ Tools: whoami, list_sites, list_revisions, list_files, read_file, deploy (inline
 ## License
 
 MIT
+
+## Tests
+
+```sh
+npm test   # node --test, no dependencies: tar/zip/base64/path helpers and MCP dispatch
+```
+
+## Password gate
+
+Set the `SITE_PASSWORD` secret to lock a deployment. Use a long random value (e.g. `openssl rand -base64 24`): the login cookie is a signed, expiring session, but a short password is still guessable.

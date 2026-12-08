@@ -5,7 +5,8 @@
   "private": true,
   "scripts": {
     "build": "sh build.sh",
-    "deploy": "wrangler deploy"
+    "deploy": "wrangler deploy",
+    "test": "node --test test/*.test.mjs"
   },
   "keywords": [],
   "author": "",

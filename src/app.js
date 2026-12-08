@@ -3,12 +3,15 @@ import { lang, locale, setLang, startI18n } from './i18n.js';
 const API = '';
 import nacl from 'tweetnacl';
 import { blake2b } from 'blakejs';
+import { pack, untar, bytesToB64, b64ToBytes } from './tar.js';
 
 const CLI_VERSION = '0.58.1';
 const $app = document.getElementById('app');
 const esc = s => String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 const h = (strs, ...vals) => strs.reduce((a, s, i) => a + s + (i < vals.length ? (vals[i] && vals[i].__raw ? vals[i].s : esc(vals[i])) : ''), '');
 const raw = s => ({ __raw: true, s });
+// CSP has no 'unsafe-inline' for scripts, so no inline handlers: [data-reload] buttons are wired here.
+document.addEventListener('click', e => { if (e.target.closest?.('[data-reload]')) location.reload(); });
 
 // ---------- state ----------
 const store = {
@@ -120,7 +123,7 @@ async function route() {
     go('/');
   } catch (e) {
     if (e.status === 401) return;
-    shell(`<div class="card empty"><h2>読み込めませんでした</h2><p>${esc(e.message)}</p><button class="btn" onclick="location.reload()">再読み込み</button></div>`);
+    shell(`<div class="card empty"><h2>読み込めませんでした</h2><p>${esc(e.message)}</p><button class="btn" data-reload>再読み込み</button></div>`);
   }
 }
 window.addEventListener('hashchange', route);
@@ -162,7 +165,7 @@ async function viewLogin() {
     try { s = await api('/login/session', { method: 'POST', body: { host: 'Surge GUI' }, auth: false }); break; }
     catch (e) {
       if (run !== loginRun) return;
-      if (e.status !== 429) { document.getElementById('box').innerHTML = `<p class="mute" style="text-align:center">${esc(e.message)}</p><button class="btn" style="width:100%" onclick="location.reload()">再試行</button>`; return; }
+      if (e.status !== 429) { document.getElementById('box').innerHTML = `<p class="mute" style="text-align:center">${esc(e.message)}</p><button class="btn" style="width:100%" data-reload>再試行</button>`; return; }
       document.getElementById('box').innerHTML = `<div class="code-box"><span class="spin"></span><div class="mute" style="font-size:13px">混み合っています。自動で再試行します</div></div>`;
       await sleep(wait * 1000); wait = Math.min(wait * 2, 60); if (run !== loginRun) return;
     }
@@ -235,28 +238,6 @@ async function viewProjects() {
 }
 
 // ----- deploy (folder upload) -----
-function pack(files) {
-  // USTAR, entries under "project/" (the API strips the first segment); GNU LongLink for names > 100 bytes
-  const enc = new TextEncoder(); const parts = [];
-  const oct = (n, len) => n.toString(8).padStart(len - 1, '0') + '\0';
-  const header = (name, size, type) => {
-    const hd = new Uint8Array(512);
-    const put = (v, off, len) => hd.set((typeof v === 'string' ? enc.encode(v) : v).slice(0, len), off);
-    put(name, 0, 100); put('0000644\0', 100, 8); put(oct(0, 8), 108, 8); put(oct(0, 8), 116, 8);
-    put(oct(size, 12), 124, 12); put(oct(0, 12), 136, 12); put('        ', 148, 8); put(type, 156, 1);
-    put('ustar  \0', 257, 8);
-    let sum = 0; for (const b of hd) sum += b; put(sum.toString(8).padStart(6, '0') + '\0 ', 148, 8);
-    return hd;
-  };
-  const pad = n => { const p = (512 - n % 512) % 512; if (p) parts.push(new Uint8Array(p)); };
-  for (const f of files) {
-    const full = enc.encode('project/' + f.path), size = f.file.size;
-    if (full.length > 100) { const ln = new Uint8Array(full.length + 1); ln.set(full); parts.push(header('././@LongLink', ln.length, 'L'), ln); pad(ln.length); }
-    parts.push(header(full.subarray(0, 100), size, '0'), f.file); pad(size);
-  }
-  parts.push(new Uint8Array(1024));
-  return new Blob(parts);
-}
 async function gzip(blob) { return new Response(blob.stream().pipeThrough(new CompressionStream('gzip'))).blob(); }
 const MAX_UP = 95 * 1024 * 1024;
 const IGNORE = /(^|\/)(\.git|node_modules|\.DS_Store|Thumbs\.db)(\/|$)/;
@@ -375,21 +356,6 @@ function pullRev(d, rev, onProg) {
   p.catch(() => pullCache.delete(key));
   pullCache.set(key, p); while (pullCache.size > 2) pullCache.delete(pullCache.keys().next().value);
   return p;
-}
-function untar(buf) {
-  const dec = new TextDecoder(); const out = [];
-  const str = (o, l) => { const b = buf.subarray(o, o + l); const z = b.indexOf(0); return dec.decode(z < 0 ? b : b.subarray(0, z)); };
-  let off = 0, longName = null;
-  while (off + 512 <= buf.length) {
-    if (buf.subarray(off, off + 512).every(b => b === 0)) break;
-    const size = parseInt(str(off + 124, 12).trim() || '0', 8); const type = String.fromCharCode(buf[off + 156] || 48);
-    let name = str(off, 100); const pre = str(off + 345, 155); if (pre) name = pre + '/' + name;
-    const data = buf.subarray(off + 512, off + 512 + size);
-    if (type === 'L') longName = dec.decode(data).replace(/\0+$/, '');
-    else if (type === '0' || type === '\0') { out.push({ path: (longName || name).replace(/^\.?\//, ''), data }); longName = null; }
-    off += 512 + Math.ceil(size / 512) * 512;
-  }
-  return out;
 }
 async function revFiles(d, rev) {
   return untar(await pullRev(d, rev)).filter(f => f.path && f.path !== 'CNAME').map(f => ({ path: f.path, file: new Blob([f.data]) }));
@@ -547,8 +513,6 @@ function drawAna(el, a, at) {
 // ----- files (browse / edit / publish or commit) -----
 const TEXT_EXT = /\.(html?|css|m?js|cjs|ts|tsx|jsx|json|webmanifest|md|txt|xml|svg|csv|ya?ml|toml|ini|map|gmi|vue|svelte|py|sh|rb|go|rs|c|h|java|kt|php|sql|gitignore|lock)$|(^|\/)(CNAME|AUTH|CORS|ROUTER|LICENSE|README|Dockerfile|Makefile)$/i;
 const IMG_EXT = /\.(png|jpe?g|gif|webp|avif|ico|bmp|svg)$/i;
-const b64ToBytes = b => Uint8Array.from(atob(b.replace(/\s/g, '')), c => c.charCodeAt(0));
-const bytesToB64 = u => { let s = ''; for (let i = 0; i < u.length; i += 0x8000) s += String.fromCharCode(...u.subarray(i, i + 0x8000)); return btoa(s); };
 const fmtParser = p => /\.(html?|vue|css|scss|less|m?js|cjs|jsx|tsx?|json|webmanifest|md|ya?ml|svg)$/i.test(p);
 let fmtP; const loadFmt = () => fmtP ||= new Promise((res, rej) => { const s = document.createElement('script'); s.src = API + '/fmt.js'; s.onload = () => res(window.sgFmt); s.onerror = () => { fmtP = null; rej(new Error('読み込み失敗')); }; document.head.appendChild(s); });
 // Unsaved edits (including ones whose publish/commit failed) are kept per site for this tab session.
@@ -625,6 +589,7 @@ async function tabFiles(el, d) {
     if (!asText && IMG_EXT.test(p)) {
       const url = URL.createObjectURL(new Blob([f.data]));
       ed.innerHTML = head + `<div class="empty"><img src="${url}" style="max-width:100%;max-height:60vh;border-radius:6px"></div>`;
+      const img = ed.querySelector('img'); img.onload = img.onerror = () => URL.revokeObjectURL(url);
     } else if (asText) {
       if (f.text === undefined) { f.orig = new TextDecoder().decode(f.data); f.text = f.orig; }
       ed.innerHTML = head + `<textarea class="code-ed" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>`;
@@ -684,12 +649,16 @@ async function tabFiles(el, d) {
       const msg = prompt('コミットメッセージ', ch.length === 1 ? `Update ${ch[0][0]}` : `Update ${ch.length} files`); if (!msg) return;
       save.disabled = true; save.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
       try {
-        const items = [];
-        for (const [p, f] of ch) {
-          if (f.del) { if (!f.isNew) items.push({ path: p, mode: '100644', type: 'blob', sha: null }); continue; }
+        // Blobs go up 4 at a time (GitHub rate-limits bursts), keeping the tree in the original order.
+        const items = new Array(ch.length); let next = 0;
+        const worker = async () => { for (let i; (i = next++) < ch.length;) {
+          const [p, f] = ch[i];
+          if (f.del) { items[i] = f.isNew ? null : { path: p, mode: '100644', type: 'blob', sha: null }; continue; }
           const b = await gh(`/repos/${link.repo}/git/blobs`, { method: 'POST', body: { content: bytesToB64(f.text !== undefined ? enc.encode(f.text) : f.data), encoding: 'base64' } });
-          items.push({ path: p, mode: '100644', type: 'blob', sha: b.sha });
-        }
+          items[i] = { path: p, mode: '100644', type: 'blob', sha: b.sha };
+        } };
+        await Promise.all(Array.from({ length: Math.min(4, ch.length) }, worker));
+        items.splice(0, items.length, ...items.filter(Boolean));
         const ref = await gh(`/repos/${link.repo}/git/ref/heads/${encodeURIComponent(link.branch)}`);
         if (ref.object.sha !== headSha && !confirm('リモートに新しいコミットがあります。その上に重ねてコミットしますか？')) throw new Error('中止しました');
         const base = await gh(`/repos/${link.repo}/git/commits/${ref.object.sha}`);
@@ -831,7 +800,13 @@ async function tabGit(el, d, opts = {}) {
       const root = normDir(f.root.value);
       const ls = await gh(`/repos/${f.repo.value}/contents/${root === '.' ? '' : root.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(f.branch.value)}`);
       if (t !== detTok) return;
-      const names = new Set(ls.map(x => x.name)); let hit = PRESETS.find(p => p.detect?.some(n => names.has(n.split('/')[0]) && (n.includes('/') ? true : true)));
+      const names = new Set(ls.map(x => x.name)); let hit = PRESETS.find(p => p.detect?.some(n => !n.includes('/') && names.has(n)));
+      // Nested markers (docs/.vitepress) need a look inside the first folder.
+      for (const p of hit ? [] : PRESETS.filter(p => p.detect?.some(n => n.includes('/') && names.has(n.split('/')[0])))) {
+        const n = p.detect.find(n => n.includes('/')), [dir, sub] = [n.slice(0, n.lastIndexOf('/')), n.slice(n.lastIndexOf('/') + 1)];
+        try { const inner = await gh(`/repos/${f.repo.value}/contents/${[...(root === '.' ? [] : root.split('/')), ...dir.split('/')].map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(f.branch.value)}`); if (inner.some(x => x.name === sub)) { hit = p; break; } } catch {}
+      }
+      if (t !== detTok) return;
       if (!hit && names.has('package.json')) {
         try { const pj = JSON.parse(new TextDecoder().decode(b64ToBytes((await gh(`/repos/${f.repo.value}/contents/${root === '.' ? '' : root + '/'}package.json?ref=${encodeURIComponent(f.branch.value)}`)).content)));
           const dep = { ...pj.dependencies, ...pj.devDependencies };
@@ -1043,6 +1018,8 @@ async function proFeatures(box, d) {
         const next = files.filter(x => x.path !== f.file);
         if (ta.value.trim()) next.push({ path: f.file, file: new Blob([ta.value.replace(/\s*$/, '\n')]) });
         await publish(d, next);
+        const al = store.aliases(d);
+        if (al.length) { const rev = await currentRev(d); for (const x of al) await copyOrPublish(d, rev, x); }
         toast(`${f.title}を更新しました`); proFeatures(box, d);
       } catch (e) { toast(e.message); ta.disabled = false; upd(); }
     };
