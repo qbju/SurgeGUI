@@ -3,7 +3,7 @@ import { lang, locale, setLang, startI18n } from './i18n.js';
 const API = '';
 import nacl from 'tweetnacl';
 import { blake2b } from 'blakejs';
-import { pack, untar, bytesToB64, b64ToBytes } from './tar.js';
+import { pack, untar, unzip, bytesToB64, b64ToBytes } from './tar.js';
 
 const CLI_VERSION = '0.58.1';
 const $app = document.getElementById('app');
@@ -257,6 +257,14 @@ async function collect(dt) {
   } else for (const e of items) await walk(e, '');
   return out;
 }
+// A single .zip dropped or picked is unpacked and its contents deployed (one shared top folder is stripped, e.g. dist/).
+const isZip = f => /\.zip$/i.test(f.path || f.file?.name || '') || /zip/.test(f.file?.type || '');
+async function expandZip(files) {
+  if (files.length !== 1 || !isZip(files[0])) return files;
+  const out = await unzip(new Uint8Array(await files[0].file.arrayBuffer()), { maxBytes: 500 * 1024 * 1024, maxFiles: 50000 });
+  if (!out.length) throw new Error('Zip の中にファイルがありません');
+  return out.map(f => ({ path: f.path, file: new Blob([f.data]) }));
+}
 function fromInput(fl) {
   const arr = [...fl]; const strip = arr[0]?.webkitRelativePath?.includes('/');
   return arr.map(f => ({ path: strip ? f.webkitRelativePath.split('/').slice(1).join('/') : f.name, file: f }));
@@ -298,13 +306,17 @@ const held = new Map();
 function deployer(el, domainFixed, done) {
   el.innerHTML = `
     ${domainFixed ? '' : `<div class="field"><label>ドメイン</label><div class="ig"><input class="input mono" id="dom" value="${esc(randName())}" spellcheck="false" autocapitalize="off"><span class="suf mono">.surge.sh</span></div></div>`}
-    <div class="drop" id="drop"><b>フォルダをドロップ</b><span class="mute">またはクリックして選択</span>
-      <input type="file" id="fi" webkitdirectory multiple hidden></div>
+    <div class="drop" id="drop"><b>フォルダか Zip をドロップ</b><span class="mute">またはクリックしてフォルダを選択</span>
+      <input type="file" id="fi" webkitdirectory multiple hidden><input type="file" id="zi" accept=".zip,application/zip,application/x-zip-compressed" hidden></div>
+    <div style="margin-top:8px;text-align:center"><button class="btn sm" id="zb">Zip を選択</button></div>
     <div id="st" style="margin-top:16px"></div>`;
-  const drop = el.querySelector('#drop'), fi = el.querySelector('#fi'), st = el.querySelector('#st');
+  const drop = el.querySelector('#drop'), fi = el.querySelector('#fi'), zi = el.querySelector('#zi'), st = el.querySelector('#st');
   const key = domainFixed || '';
   const run = async files => {
-    if (files?.length) held.set(key, files); else files = held.get(key);
+    if (files?.length) {
+      try { files = await expandZip(files); } catch (e) { st.innerHTML = `<div class="card pad" style="border-color:var(--err)"><span class="badge err">失敗</span> <span>${esc(e.message)}</span></div>`; fi.value = zi.value = ''; return; }
+      held.set(key, files);
+    } else files = held.get(key);
     if (!files?.length) return;
     let domain = domainFixed || el.querySelector('#dom').value.trim().toLowerCase();
     if (!domainFixed) domain = domain.includes('.') ? domain : domain + '.surge.sh';
@@ -331,11 +343,13 @@ function deployer(el, domainFixed, done) {
         <div class="row" style="margin-top:12px"><span class="mute" style="font-size:13px">${files.length} ファイルを保持中${domainFixed ? '' : '（ドメインを変えて再試行できます）'}</span><span class="sp"></span><button class="btn sm" id="rc">破棄</button><button class="btn sm pri" id="rt">再試行</button></div></div>`;
       st.querySelector('#rt').onclick = () => run();
       st.querySelector('#rc').onclick = () => { held.delete(key); st.innerHTML = ''; };
-    } finally { drop.style.pointerEvents = ''; drop.style.opacity = ''; fi.value = ''; }
+    } finally { drop.style.pointerEvents = ''; drop.style.opacity = ''; fi.value = ''; zi.value = ''; }
   };
   if (held.get(key)?.length) st.innerHTML = `<div class="card pad row"><span class="mute" style="font-size:13px">前回失敗した ${held.get(key).length} ファイルを保持中</span><span class="sp"></span><button class="btn sm" id="rc">破棄</button><button class="btn sm pri" id="rt">再試行</button></div>`, st.querySelector('#rt').onclick = () => run(), st.querySelector('#rc').onclick = () => { held.delete(key); st.innerHTML = ''; };
   drop.onclick = () => fi.click();
   fi.onchange = () => fi.files.length && run(fromInput(fi.files));
+  el.querySelector('#zb').onclick = () => zi.click();
+  zi.onchange = () => zi.files.length && run([{ path: zi.files[0].name, file: zi.files[0] }]);
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('hot'); };
   drop.ondragleave = () => drop.classList.remove('hot');
   drop.ondrop = async e => { e.preventDefault(); drop.classList.remove('hot'); run(await collect(e.dataTransfer)); };
