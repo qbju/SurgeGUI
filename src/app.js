@@ -278,15 +278,10 @@ async function publish(domain, files, onLine) {
   const body = await gzip(pack(data));
   if (body.size > MAX_UP) throw new Error(`圧縮後 ${fmtSize(body.size)} はブラウザからの上限（約95MB）を超えています。Git 連携か Surge CLI を使ってください`);
   onLine?.({ type: 'stage', text: `アップロード中 (${fmtSize(body.size)})` });
-  const r = await fetch(API + '/api/s/' + domain, {
-    method: 'PUT', body,
-    headers: { authorization: 'Basic ' + btoa('token:' + store.auth.token), 'content-type': 'application/gzip', accept: 'application/x-ndjson', version: CLI_VERSION, 'file-count': String(data.length), 'project-size': String(total) },
-  });
-  if (!r.ok) { const t = await r.text(); let m = r.headers.get('reason'); try { m = m || JSON.parse(t).messages?.[0]; } catch {} throw new Error(m || `失敗しました (${r.status})`); }
-  const rd = r.body.pipeThrough(new TextDecoderStream()).getReader();
-  let buf = '', ok = false, err = null, info = null;
-  for (;;) {
-    const { value, done } = await rd.read(); if (done) break; buf += value;
+  // XHR instead of fetch: fetch has no upload progress. The ndjson reply is parsed as it streams in.
+  let buf = '', seen = 0, ok = false, err = null, info = null;
+  const eat = text => {
+    buf += text.slice(seen); seen = text.length;
     let i; while ((i = buf.indexOf('\n')) >= 0) {
       const line = buf.slice(0, i).trim(); buf = buf.slice(i + 1); if (!line) continue;
       let o; try { o = JSON.parse(line); } catch { continue; }
@@ -294,7 +289,22 @@ async function publish(domain, files, onLine) {
       if (o.type === 'error') err = o.error?.message || o.message || JSON.stringify(o);
       onLine?.(o);
     }
-  }
+  };
+  await new Promise((resolve, reject) => {
+    const x = new XMLHttpRequest();
+    x.open('PUT', API + '/api/s/' + domain);
+    const hd = { authorization: 'Basic ' + btoa('token:' + store.auth.token), 'content-type': 'application/gzip', accept: 'application/x-ndjson', version: CLI_VERSION, 'file-count': String(data.length), 'project-size': String(total) };
+    for (const k in hd) x.setRequestHeader(k, hd[k]);
+    x.upload.onprogress = e => onLine?.({ type: 'upload', loaded: e.loaded, total: e.lengthComputable ? e.total : body.size });
+    x.upload.onload = () => onLine?.({ type: 'stage', text: 'Surge で処理中' });
+    x.onprogress = () => { if (x.status >= 200 && x.status < 300) eat(x.responseText); };
+    x.onerror = () => reject(new Error('アップロードに失敗しました（ネットワーク）'));
+    x.onload = () => {
+      if (x.status < 200 || x.status >= 300) { let m = x.getResponseHeader('reason'); try { m = m || JSON.parse(x.responseText).messages?.[0]; } catch {} return reject(new Error(m || `失敗しました (${x.status})`)); }
+      eat(x.responseText + '\n'); resolve();
+    };
+    x.send(body);
+  });
   if (err) throw new Error(/permission|taken|not.*authori|owned/i.test(err) ? `${domain} は既に他の人が使っています` : err);
   if (!ok) throw new Error('公開を確認できませんでした');
   await assertOwned(domain);
@@ -327,6 +337,7 @@ function deployer(el, domainFixed, done) {
     try {
       await publish(domain, files, o => {
         if (o.type === 'stage') sx.textContent = o.text;
+        else if (o.type === 'upload') { const p = o.total ? o.loaded / o.total : 0; pg.style.width = Math.min(100, p * 100) + '%'; sx.textContent = `アップロード中 ${Math.floor(p * 100)}% (${fmtSize(o.loaded)} / ${fmtSize(o.total)})`; }
         else if (o.type === 'progress') { const p = o.total ? o.written / o.total : (o.percent || 0) / 100; pg.style.width = Math.min(100, p * 100) + '%'; sx.textContent = o.id ? 'CDN に配信中' : sx.textContent; }
         else if (o.type === 'error') { lg.hidden = false; lg.textContent += (o.error?.message || JSON.stringify(o)) + '\n'; }
       });
