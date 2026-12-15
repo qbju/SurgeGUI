@@ -14,17 +14,79 @@ const raw = s => ({ __raw: true, s });
 document.addEventListener('click', e => { if (e.target.closest?.('[data-reload]')) location.reload(); });
 
 // ---------- state ----------
+let stateMode = 'unknown', stateLoadedFor = null, remoteState = { aliases: {}, links: {} };
+const legacyLocalState = () => {
+  const aliases = {}, links = {};
+  for (let i = 0; i < localStorage.length; i++) {
+    const k = localStorage.key(i);
+    if (k?.startsWith('sg.alias.')) { try { const v = JSON.parse(localStorage.getItem(k)); if (Array.isArray(v) && v.length) aliases[k.slice(9)] = v; } catch {} }
+    else if (k?.startsWith('sg.link.')) { try { const v = JSON.parse(localStorage.getItem(k)); if (v?.repo) links[k.slice(8)] = v; } catch {} }
+  }
+  return { aliases, links };
+};
+async function saveRemoteState() {
+  if (stateMode !== 'remote' || !store.auth) return;
+  try {
+    await fetch(API + '/api/state', {
+      method: 'PUT',
+      headers: { 'content-type': 'application/json', authorization: 'Basic ' + btoa('token:' + store.auth.token) },
+      body: JSON.stringify(remoteState),
+    });
+  } catch {}
+}
+async function ensureState() {
+  const a = store.auth;
+  if (!a) { stateLoadedFor = null; stateMode = 'unknown'; remoteState = { aliases: {}, links: {} }; return; }
+  if (stateLoadedFor === a.token) return;
+  stateLoadedFor = a.token;
+  try {
+    const r = await fetch(API + '/api/state', { headers: { accept: 'application/json', authorization: 'Basic ' + btoa('token:' + a.token) } });
+    if (r.ok) {
+      const j = await r.json();
+      if (j?.stored) {
+        stateMode = 'remote';
+        remoteState = { aliases: j.state?.aliases || {}, links: j.state?.links || {} };
+        if (!Object.keys(remoteState.aliases).length && !Object.keys(remoteState.links).length) {
+          const leg = legacyLocalState();
+          if (Object.keys(leg.aliases).length || Object.keys(leg.links).length) {
+            remoteState = leg;
+            await saveRemoteState();
+          }
+        }
+        return;
+      }
+    }
+  } catch {}
+  stateMode = 'local';
+}
 const store = {
   get auth() { try { return JSON.parse(localStorage.getItem('sg.auth')); } catch { return null; } },
-  set auth(v) { v ? localStorage.setItem('sg.auth', JSON.stringify(v)) : localStorage.removeItem('sg.auth'); },
+  set auth(v) {
+    v ? localStorage.setItem('sg.auth', JSON.stringify(v)) : localStorage.removeItem('sg.auth');
+    if (!v) { stateLoadedFor = null; stateMode = 'unknown'; remoteState = { aliases: {}, links: {} }; }
+  },
   get gh() { return localStorage.getItem('sg.gh') || ''; },
   set gh(v) { v ? localStorage.setItem('sg.gh', v) : localStorage.removeItem('sg.gh'); },
+  allAliases() {
+    if (stateMode === 'remote') return { ...remoteState.aliases };
+    return legacyLocalState().aliases;
+  },
   aliases(d, v) {
+    if (stateMode === 'remote') {
+      if (v === undefined) return remoteState.aliases[d] || [];
+      if (v.length) remoteState.aliases[d] = [...new Set(v)]; else delete remoteState.aliases[d];
+      return saveRemoteState();
+    }
     const k = 'sg.alias.' + d;
     if (v === undefined) { try { return JSON.parse(localStorage.getItem(k)) || []; } catch { return []; } }
     v.length ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k);
   },
   link(d, v) {
+    if (stateMode === 'remote') {
+      if (v === undefined) return remoteState.links[d] || null;
+      if (v) remoteState.links[d] = v; else delete remoteState.links[d];
+      return saveRemoteState();
+    }
     const k = 'sg.link.' + d;
     if (v === undefined) { try { return JSON.parse(localStorage.getItem(k)); } catch { return null; } }
     v ? localStorage.setItem(k, JSON.stringify(v)) : localStorage.removeItem(k);
@@ -113,6 +175,7 @@ async function route() {
   if (!store.auth) return viewLogin();
   const seg = p.split('/').filter(Boolean);
   try {
+    await ensureState();
     if (!seg.length) return await viewProjects();
     if (seg[0] === 'new') return viewNew();
     if (seg[0] === 'account') return await viewAccount();
@@ -223,15 +286,26 @@ async function viewProjects() {
   const list = await api('/list?limit=200');
   const el = document.getElementById('list');
   if (!el) return; // a newer view replaced this one while loading
+  const allAl = store.allAliases();
+  const domSet = new Set(list.map(p => p.domain));
+  const aliasOf = new Map();
+  for (const [pri, als] of Object.entries(allAl)) {
+    if (!domSet.has(pri)) continue;
+    for (const a of als) if (a !== pri && domSet.has(a)) aliasOf.set(a, pri);
+  }
   const draw = q => {
-    const rows = list.filter(p => !q || p.domain.includes(q));
+    const rows = list.filter(p => q ? p.domain.includes(q) : !aliasOf.has(p.domain));
     if (!list.length) { el.outerHTML = `<div class="card empty"><h2>まだプロジェクトがありません</h2><p>フォルダをアップロードして最初のサイトを公開しましょう。</p><a class="btn pri" href="#/new">新規デプロイ</a></div>`; return; }
-    el.innerHTML = rows.map(p => `
+    el.innerHTML = rows.map(p => {
+      const als = (allAl[p.domain] || []).filter(a => domSet.has(a));
+      const par = aliasOf.get(p.domain);
+      return `
       <a class="card proj" href="#/p/${encodeURIComponent(p.domain)}">
-        <div class="t">${fav(p.domain)}<span class="trunc">${esc(p.domain)}</span></div>
+        <div class="t">${fav(p.domain)}<span class="trunc">${esc(p.domain)}</span>${als.length ? `<span class="badge" style="margin-left:auto">+${als.length}</span>` : ''}${par ? `<span class="badge" style="margin-left:auto">→ ${esc(par)}</span>` : ''}</div>
         <div class="meta"><span class="row" style="gap:6px"><span class="dot"></span>${esc(ago(p.rev))}</span><span>${fmtNum(p.publicFileCount)} ファイル</span><span>${fmtSize(p.publicTotalSize)}</span></div>
         ${store.link(p.domain) ? `<div class="meta"><span class="mono trunc">⎇ ${esc(store.link(p.domain).repo)}</span></div>` : ''}
-      </a>`).join('') || '<p class="mute">一致するプロジェクトはありません</p>';
+      </a>`;
+    }).join('') || '<p class="mute">一致するプロジェクトはありません</p>';
   };
   draw('');
   document.getElementById('q').oninput = e => draw(e.target.value.trim().toLowerCase());
@@ -910,16 +984,16 @@ const STATUS = { live: ['ok', '● 公開中'], securing: ['', '証明書を発�
 async function domainCard(dom, primary, d) {
   let st = null; try { st = await api(`/${dom}/status`); } catch {}
   const [cls, lab] = STATUS[st?.status] || ['', st?.status || '—'];
-  const rec = st?.records || {}; const isSub = dom.split('.').length > 2;
+  const rec = st?.records || {}; const sub = subLabel(dom); const isSub = !!sub;
   const custom = !dom.endsWith('.surge.sh');
   const needs = custom && st && st.status !== 'live';
   return `<div class="card sect"><div class="body">
     <div class="row"><a class="mono" href="https://${esc(dom)}" target="_blank" rel="noopener" style="font-weight:500">${esc(dom)}</a>
       <span class="badge ${cls}">${esc(lab)}</span>${primary ? '<span class="badge">プライマリ</span>' : ''}<span class="sp"></span>
-      ${custom ? `<button class="btn sm" data-ref="${esc(dom)}">再確認</button><button class="btn sm" data-enc="${esc(dom)}" title="証明書を今すぐ発行">証明書を発行</button>` : ''}${primary ? '' : `<button class="btn sm" data-sync="${esc(dom)}">同期</button><button class="btn sm dng" data-rm="${esc(dom)}">削除</button>`}</div>
+      ${custom ? `<button class="btn sm" data-ref="${esc(dom)}">再確認</button><button class="btn sm" data-enc="${esc(dom)}" title="証明書を今すぐ発行">証明書を発行</button>` : ''}${primary ? '' : `<button class="btn sm" data-sync="${esc(dom)}">同期</button><button class="btn sm" data-pri="${esc(dom)}">プライマリにする</button><button class="btn sm" data-unlink="${esc(dom)}">紐付け解除</button><button class="btn sm dng" data-rm="${esc(dom)}">削除</button>`}</div>
     ${needs ? `<div style="margin-top:14px"><div class="mute" style="font-size:13px;margin-bottom:8px">DNS プロバイダで次のレコードを設定</div>
       <div class="card" style="overflow:hidden;box-shadow:none"><table><thead><tr><th>タイプ</th><th>名前</th><th>値</th></tr></thead><tbody>
-      ${isSub ? `<tr><td class="mono">CNAME</td><td class="mono">${esc(dom.split('.')[0])}</td><td class="mono">${esc(rec.cname || 'geo.surge.world')}</td></tr>`
+      ${isSub ? `<tr><td class="mono">CNAME</td><td class="mono">${esc(sub)}</td><td class="mono">${esc(rec.cname || 'geo.surge.world')}</td></tr>`
         : (rec.a || ['138.197.235.123']).map(a => `<tr><td class="mono">A</td><td class="mono">@</td><td class="mono">${esc(a)}</td></tr>`).join('')}
       </tbody></table></div>
       ${isSub ? '' : `<div class="mute" style="font-size:12px;margin-top:8px">または ネームサーバーを ns1〜ns4.surge.world に変更</div>`}
@@ -932,9 +1006,36 @@ async function tabDomains(el, d) {
   el.innerHTML = `<div id="dl"><div class="skel" style="width:40%"></div></div>
     <div class="card sect"><div class="body"><h2>ドメインを追加</h2>
       <form id="af" class="row" style="flex-wrap:nowrap"><input class="input mono" name="dom" placeholder="www.example.com" autocapitalize="off" spellcheck="false" required><button class="btn pri" id="ab">追加</button></form>
-      <div id="as" style="margin-top:12px"></div></div></div>`;
+      <div id="as" style="margin-top:12px"></div>
+      <div id="exbox"></div></div></div>`;
   const list = el.querySelector('#dl');
-  list.innerHTML = (await Promise.all([d, ...al].map((x, i) => domainCard(x, i === 0, d)))).join('');
+  const [cards, sites] = await Promise.all([
+    Promise.all([d, ...al].map((x, i) => domainCard(x, i === 0, d))),
+    api('/list?limit=200').catch(() => []),
+  ]);
+  list.innerHTML = cards.join('');
+  const used = new Set([d, ...al]);
+  const avail = (sites || []).map(s => s.domain).filter(x => !used.has(x));
+  if (avail.length) {
+    el.querySelector('#exbox').innerHTML = `<hr style="border:0;border-top:1px solid var(--line);margin:16px 0">
+      <h2 style="font-size:14px;margin-bottom:8px">既存のサイトを紐付け</h2>
+      <form id="ef" class="row" style="gap:8px;flex-wrap:wrap">
+        <select class="input mono" name="dom" style="flex:1;min-width:200px">${avail.map(x => `<option value="${esc(x)}">${esc(x)}</option>`).join('')}</select>
+        <label class="row" style="gap:6px;font-size:13px"><input type="checkbox" name="sync"> 同期する</label>
+        <button class="btn" id="eb">紐付け</button>
+      </form>`;
+    el.querySelector('#ef').onsubmit = async e => {
+      e.preventDefault();
+      const x = e.target.dom.value, doSync = e.target.sync.checked;
+      el.querySelector('#eb').disabled = true;
+      try {
+        if (doSync) { const rev = await currentRev(d); if (!rev) throw new Error('先にデプロイしてください'); await copyOrPublish(d, rev, x); }
+        await store.aliases(d, [...store.aliases(d), x]);
+        if (await syncWorkflow(d).catch(() => false)) toast('紐付けました（GitHub からのデプロイにも反映）'); else toast('紐付けました');
+        tabDomains(el, d);
+      } catch (er) { toast(er.message); el.querySelector('#eb').disabled = false; }
+    };
+  }
   list.querySelectorAll('[data-ref]').forEach(b => b.onclick = () => tabDomains(el, d));
   list.querySelectorAll('[data-enc]').forEach(b => b.onclick = async () => {
     b.disabled = true; b.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
@@ -942,11 +1043,29 @@ async function tabDomains(el, d) {
     catch (e) { toast(e.message); b.disabled = false; b.textContent = '証明書を発行'; }
   });
   for (const x of [d, ...al].filter(isApex)) { const c = document.createElement('div'); list.append(c); dnsCard(c, x); }
+  list.querySelectorAll('[data-unlink]').forEach(b => b.onclick = async () => {
+    const x = b.dataset.unlink;
+    if (!confirm(`${x} の紐付けを解除しますか？（Surge 上のサイトは削除されません）`)) return;
+    await store.aliases(d, store.aliases(d).filter(y => y !== x));
+    syncWorkflow(d).catch(() => {});
+    toast('紐付けを解除しました'); tabDomains(el, d);
+  });
+  list.querySelectorAll('[data-pri]').forEach(b => b.onclick = async () => {
+    const x = b.dataset.pri;
+    if (!confirm(`${x} をプライマリドメインにしますか？`)) return;
+    const nextAl = [d, ...store.aliases(d).filter(y => y !== x)];
+    await store.aliases(d, []);
+    await store.aliases(x, nextAl);
+    const lnk = store.link(d);
+    if (lnk) { await store.link(x, { ...lnk, domain: x }); await store.link(d, null); syncWorkflow(x).catch(() => {}); }
+    toast('プライマリを切り替えました');
+    go('/p/' + encodeURIComponent(x) + '/domains');
+  });
   list.querySelectorAll('[data-rm]').forEach(b => b.onclick = async () => {
     const x = b.dataset.rm;
     if (!await confirmDlg('ドメインを削除', `${x} の公開を停止して Surge から削除します。`, x, '削除する')) return;
     try { await api(`/${x}`, { method: 'DELETE' }); } catch (e) { if (e.status !== 404) return toast(e.message); }
-    store.aliases(d, store.aliases(d).filter(y => y !== x)); syncWorkflow(d).catch(() => {}); toast('削除しました'); tabDomains(el, d);
+    await store.aliases(d, store.aliases(d).filter(y => y !== x)); syncWorkflow(d).catch(() => {}); toast('削除しました'); tabDomains(el, d);
   });
   el.querySelectorAll('[data-sync]').forEach(b => b.onclick = async () => {
     b.disabled = true; b.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
@@ -963,7 +1082,7 @@ async function tabDomains(el, d) {
     try {
       const rev = await currentRev(d); if (!rev) throw new Error('先にデプロイしてください');
       await copyOrPublish(d, rev, x);
-      store.aliases(d, [...store.aliases(d), x]);
+      await store.aliases(d, [...store.aliases(d), x]);
       if (await syncWorkflow(d).catch(() => false)) toast('追加しました（GitHub からのデプロイにも反映）'); else toast('追加しました');
       tabDomains(el, d);
     } catch (er) { as.innerHTML = `<span class="badge err">失敗</span> ${esc(er.message)}`; el.querySelector('#ab').disabled = false; }
@@ -1168,7 +1287,10 @@ async function viewTokens() {
 }
 
 // ----- DNS (apex custom domains only; Surge refuses DNS on subdomains) -----
-const isApex = x => !x.endsWith('.surge.sh') && x.split('.').length === 2;
+const MULTI_TLD = /\.(?:(?:co|ne|or|ac|ad|ed|go|gr|lg|com|net|org|edu|gov|me)\.[a-z]{2}|uk\.com|eu\.com|us\.com|jp\.net|uk\.net)$/i;
+const apexOf = d => { const p = d.split('.'), m = MULTI_TLD.test(d) ? 3 : 2; return p.length <= m ? d : p.slice(-m).join('.'); };
+const subLabel = d => { const a = apexOf(d); return d.length > a.length ? d.slice(0, d.length - a.length - 1) : ''; };
+const isApex = x => !x.endsWith('.surge.sh') && x === apexOf(x);
 const DNS_TYPES = ['A', 'AAAA', 'CNAME', 'ALIAS', 'MX', 'TXT', 'CAA', 'NS', 'SRV'];
 async function dnsCard(box, dom) {
   box.innerHTML = `<div class="card sect"><div class="body"><h2>DNS レコード <span class="mono mute" style="font-weight:400">${esc(dom)}</span></h2><div class="dr mute">読み込み中…</div></div></div>`;

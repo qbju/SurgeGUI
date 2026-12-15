@@ -65,6 +65,7 @@ async function route(req, url, env = {}) {
     if (url.pathname.startsWith('/api/s/')) return relay(req, url);
     if (url.pathname === '/api/copy' && req.method === 'POST') return copy(req);
     if (url.pathname === '/api/download' && req.method === 'POST') return download(req);
+    if (url.pathname === '/api/state' && (req.method === 'GET' || req.method === 'PUT')) return stateApi(req, env);
     if (url.pathname === '/app.js') return new Response(APP, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': url.searchParams.get('v') === BUILD ? 'public, max-age=31536000, immutable' : 'no-cache' } });
     if (url.pathname === '/fmt.js') return new Response(FMT, { headers: { 'content-type': 'text/javascript; charset=utf-8', 'cache-control': 'public, max-age=86400' } });
     if (url.pathname === '/favicon.svg') {
@@ -164,3 +165,42 @@ async function download(req) {
 const ICON = `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 32 32"><rect width="32" height="32" rx="8" fill="#0a0a0a"/><path d="M9 21.5c2.2 1.7 4.6 2.5 7 2.5 3.6 0 6-1.8 6-4.4 0-2.4-1.7-3.5-5.2-4.3l-1.6-.4c-2-.5-2.7-1-2.7-2 0-1.1 1.1-1.9 2.9-1.9 1.7 0 3.3.6 4.7 1.7" fill="none" stroke="#fff" stroke-width="2.4" stroke-linecap="round"/></svg>`;
 
 function escHtml(s) { return String(s ?? '').replace(/[&<>"']/g, c => ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c])); }
+
+// Per-account UI state (domain aliases, GitHub links) stored in Cloudflare KV when env.STATE is bound.
+async function surgeAccountId(auth) {
+  if (!auth) return null;
+  const r = await fetch(`${UPSTREAM}/account`, { headers: { authorization: auth, accept: 'application/json', version: '0.58.1', 'user-agent': 'surgegui/0.1' } });
+  if (!r.ok) return null;
+  const a = await r.json().catch(() => null);
+  return a?.id || a?.email || null;
+}
+async function stateApi(req, env) {
+  if (!env.STATE) return Response.json({ stored: false }, { status: 501, headers: { 'cache-control': 'no-store' } });
+  const auth = req.headers.get('authorization');
+  const id = await surgeAccountId(auth);
+  if (!id) return Response.json({ messages: ['unauthorized'] }, { status: 401, headers: { 'cache-control': 'no-store' } });
+  const key = `acct:${id}`;
+  if (req.method === 'GET') {
+    const data = await env.STATE.get(key, 'json').catch(() => null);
+    return Response.json({ stored: true, state: data || { aliases: {}, links: {} } }, { headers: { 'cache-control': 'no-store' } });
+  }
+  let body; try { body = await req.json(); } catch { return Response.json({ messages: ['bad request'] }, { status: 400 }); }
+  const clean = { aliases: {}, links: {} };
+  if (body?.aliases && typeof body.aliases === 'object') {
+    for (const [k, v] of Object.entries(body.aliases)) {
+      if (typeof k === 'string' && Array.isArray(v)) {
+        const arr = [...new Set(v.filter(x => typeof x === 'string' && /^[a-z0-9.-]+$/.test(x) && x !== k))];
+        if (arr.length) clean.aliases[k] = arr;
+      }
+    }
+  }
+  if (body?.links && typeof body.links === 'object') {
+    for (const [k, v] of Object.entries(body.links)) {
+      if (typeof k === 'string' && v && typeof v === 'object' && typeof v.repo === 'string') clean.links[k] = v;
+    }
+  }
+  const raw = JSON.stringify(clean);
+  if (raw.length > 262144) return Response.json({ messages: ['state too large'] }, { status: 413 });
+  await env.STATE.put(key, raw);
+  return Response.json({ stored: true, ok: true }, { headers: { 'cache-control': 'no-store' } });
+}

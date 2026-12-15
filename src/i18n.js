@@ -1,6 +1,17 @@
 // i18n: Japanese is the source language. In English mode the DOM (text, placeholder, title, aria-label)
 // and native dialogs are translated from this table. Keys may contain {} for dynamic parts.
 const EN = {
+  "プライマリにする": "Make primary",
+  "紐付け解除": "Unlink",
+  "既存のサイトを紐付け": "Link an existing site",
+  "同期する": "Sync deploy",
+  "紐付け": "Link",
+  "紐付けました": "Linked",
+  "紐付けました（GitHub からのデプロイにも反映）": "Linked (updated GitHub deploy)",
+  "{} の紐付けを解除しますか？（Surge 上のサイトは削除されません）": "Unlink {}? (The site on Surge will not be deleted.)",
+  "紐付けを解除しました": "Unlinked",
+  "{} をプライマリドメインにしますか？": "Make {} the primary domain?",
+  "プライマリを切り替えました": "Primary domain switched",
   "チーム（Org）": "Teams (Orgs)",
   "このリビジョンを削除": "Delete this revision",
   "このリビジョンを削除しますか？元に戻せません。": "Delete this revision? This cannot be undone.",
