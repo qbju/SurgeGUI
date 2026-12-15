@@ -1,4 +1,4 @@
-import { lang, locale, setLang, startI18n } from './i18n.js';
+import { lang, locale, nextLang, nextLangLabel, setLang, startI18n } from './i18n.js';
 // API origin of the relay worker (same origin by default).
 const API = '';
 import nacl from 'tweetnacl';
@@ -160,10 +160,10 @@ function shell(content, crumb = '') {
     e.stopPropagation();
     if (document.querySelector('.menu')) return document.querySelector('.menu').remove();
     const m = document.createElement('div'); m.className = 'menu card';
-    m.innerHTML = `<a class="who" href="#/account"><div class="trunc">${esc(a.email)}</div><div class="mute" style="font-size:12px">アカウント設定</div></a><a href="#/tokens">トークン</a><a href="#/orgs">チーム（Org）</a><a href="#/mcp">MCP（AI 連携）</a><hr><div class="lr"><button id="lang" class="mute">${lang === 'ja' ? 'English' : '日本語'}</button><button id="lo" class="mute">ログアウト</button></div>`;
+    m.innerHTML = `<a class="who" href="#/account"><div class="trunc">${esc(a.email)}</div><div class="mute" style="font-size:12px">アカウント設定</div></a><a href="#/tokens">トークン</a><a href="#/orgs">チーム（Org）</a><a href="#/mcp">MCP（AI 連携）</a><hr><div class="lr"><button id="lang" class="mute" data-no-i18n>${nextLangLabel()}</button><button id="lo" class="mute">ログアウト</button></div>`;
     document.querySelector('header.top').append(m);
     m.querySelector('#lo').onclick = () => { store.auth = null; go('/'); };
-    m.querySelector('#lang').onclick = () => setLang(lang === 'ja' ? 'en' : 'ja');
+    m.querySelector('#lang').onclick = () => setLang(nextLang());
     document.addEventListener('click', () => m.remove(), { once: true });
   };
 }
@@ -202,9 +202,9 @@ async function viewLogin() {
     <div class="mute">Surge アカウントで続行</div>
     <div class="card pad" id="box"><div class="code-box"><span class="spin"></span></div></div>
     <div class="row" style="margin-top:16px;justify-content:center"><button class="btn sm" id="tk" style="border:0;color:var(--mute)">トークンでログイン</button><button class="btn sm" id="su" style="border:0;color:var(--mute)">アカウントを作成</button></div>
-    <div class="row" style="margin-top:8px;justify-content:center"><button class="btn sm" id="lang" style="border:0;color:var(--mute);font-size:12px">${lang === 'ja' ? 'English' : '日本語'}</button></div>
+    <div class="row" style="margin-top:8px;justify-content:center"><button class="btn sm" id="lang" data-no-i18n style="border:0;color:var(--mute);font-size:12px">${nextLangLabel()}</button></div>
   </div></div>`;
-  document.getElementById('lang').onclick = () => setLang(lang === 'ja' ? 'en' : 'ja');
+  document.getElementById('lang').onclick = () => setLang(nextLang());
   document.getElementById('tk').onclick = () => {
     loginRun++;
     document.getElementById('box').innerHTML = `
