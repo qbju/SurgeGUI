@@ -60,7 +60,22 @@ test('unzip: deflate + store, strips one shared top folder, skips __MACOSX', asy
 
 test('unzip: a lying size header cannot get past the cap (zip bomb)', async () => {
   const z = zip([{ name: 'bomb.bin', data: new Uint8Array(3 * 1024 * 1024), lie: 10 }]);
-  await assert.rejects(unzip(z, { maxBytes: 1024 * 1024 }), /over 1 MB once unzipped/);
+  await assert.rejects(unzip(z, { maxBytes: 1024 * 1024, maxRatio: 0 }), /over 1 MB once unzipped/);
+});
+
+test('unzip: rejects suspicious compression ratio even under maxBytes', async () => {
+  const z = zip([{ name: 'ratio.bin', data: new Uint8Array(3 * 1024 * 1024) }]);
+  await assert.rejects(unzip(z, { maxBytes: 10 * 1024 * 1024, maxRatio: 200 }), /suspicious compression ratio/);
+});
+
+test('unzip: rejects overlapping or duplicate-offset entries', async () => {
+  const z = zip([{ name: 'a.txt', data: enc('hello') }, { name: 'b.txt', data: enc('world') }]);
+  const dup = z.slice(); const dv = new DataView(dup.buffer);
+  const cdOff = dv.getUint32(dup.length - 6, true);
+  const nl1 = dv.getUint16(cdOff + 28, true), xl1 = dv.getUint16(cdOff + 30, true), cl1 = dv.getUint16(cdOff + 32, true);
+  const cd2 = cdOff + 46 + nl1 + xl1 + cl1;
+  dv.setUint32(cd2 + 42, dv.getUint32(cdOff + 42, true), true);
+  await assert.rejects(unzip(dup), /overlapping zip entries/);
 });
 
 test('unzip: bad offsets and unsafe paths fail cleanly', async () => {

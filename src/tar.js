@@ -61,15 +61,23 @@ export function cleanPath(p) {
   return p;
 }
 
-// Inflate raw-deflate with a hard output cap, so a zip bomb is stopped while streaming instead of after it fills memory.
-async function inflateCapped(comp, cap) {
+// Inflate raw-deflate with hard output and compression-ratio caps, so a zip bomb is stopped while streaming instead of after it fills memory.
+async function inflateCapped(comp, cap, ratioCap = Infinity) {
+  const limit = Math.min(cap, ratioCap);
   const rd = new Blob([comp]).stream().pipeThrough(new DecompressionStream('deflate-raw')).getReader();
   const chunks = []; let n = 0;
-  for (;;) {
-    const { value, done } = await rd.read(); if (done) break;
-    n += value.length;
-    if (n > cap) { await rd.cancel().catch(() => {}); throw new Error('OVER_CAP'); }
-    chunks.push(value);
+  try {
+    for (;;) {
+      const { value, done } = await rd.read(); if (done) break;
+      n += value.length;
+      if (n > limit) {
+        await rd.cancel().catch(() => {});
+        throw new Error(n > cap ? 'OVER_CAP' : 'OVER_RATIO');
+      }
+      chunks.push(value);
+    }
+  } finally {
+    rd.releaseLock();
   }
   const out = new Uint8Array(n); let o = 0; for (const c of chunks) { out.set(c, o); o += c.length; }
   return out;
@@ -77,7 +85,7 @@ async function inflateCapped(comp, cap) {
 
 // Minimal zip reader (store + deflate) via the central directory. Sizes are counted from the real output, never trusted from headers.
 // Strips one top folder shared by every entry (e.g. dist/). Throws on encryption, zip64, unsafe paths, or totals over maxBytes / maxFiles.
-export async function unzip(u8, { maxBytes = 20 * 1024 * 1024, maxFiles = 1000 } = {}) {
+export async function unzip(u8, { maxBytes = 20 * 1024 * 1024, maxFiles = 1000, maxRatio = 200, ratioMinBytes = 64 * 1024 } = {}) {
   const len = u8.length, dv = new DataView(u8.buffer, u8.byteOffset, u8.byteLength); const dec = new TextDecoder();
   const need = (o, n) => { if (o < 0 || o + n > len) throw new Error('zip is truncated or corrupt'); };
   let eocd = -1; for (let i = len - 22; i >= Math.max(0, len - 65557); i--) if (dv.getUint32(i, true) === 0x06054b50) { eocd = i; break; }
@@ -85,7 +93,7 @@ export async function unzip(u8, { maxBytes = 20 * 1024 * 1024, maxFiles = 1000 }
   const n = dv.getUint16(eocd + 10, true); let off = dv.getUint32(eocd + 16, true);
   if (n === 0xffff || off === 0xffffffff) throw new Error('zip64 archives are not supported');
   if (n > maxFiles) throw new Error(`Too many files (max ${maxFiles})`);
-  const out = []; let total = 0;
+  const out = []; let total = 0; const ranges = []; let maxEnd = 0;
   for (let k = 0; k < n; k++) {
     need(off, 46);
     if (dv.getUint32(off, true) !== 0x02014b50) throw new Error('zip central directory is corrupt');
@@ -99,12 +107,22 @@ export async function unzip(u8, { maxBytes = 20 * 1024 * 1024, maxFiles = 1000 }
     if (dv.getUint32(lho, true) !== 0x04034b50) throw new Error(`${name}: bad local header`);
     const start = lho + 30 + dv.getUint16(lho + 26, true) + dv.getUint16(lho + 28, true);
     need(start, csize);
+    if (csize > 0) {
+      const end = start + csize;
+      if (start < maxEnd && ranges.some(([s, e]) => start < e && s < end)) throw new Error(`${name}: overlapping zip entries`);
+      ranges.push([start, end]); if (end > maxEnd) maxEnd = end;
+    }
     const comp = u8.subarray(start, start + csize), left = maxBytes - total;
+    const ratioCap = maxRatio > 0 && csize > 0 ? Math.max(ratioMinBytes, csize * maxRatio) : Infinity;
     let data;
     if (method === 0) { if (csize > left) throw new Error(`Deploy is over ${maxBytes >> 20} MB`); data = comp.slice(); }
     else if (method === 8) {
-      try { data = await inflateCapped(comp, left); }
-      catch (e) { if (e.message === 'OVER_CAP') throw new Error(`Deploy is over ${maxBytes >> 20} MB once unzipped`); throw new Error(`${name}: could not inflate (${e.message})`); }
+      try { data = await inflateCapped(comp, left, ratioCap); }
+      catch (e) {
+        if (e.message === 'OVER_CAP') throw new Error(`Deploy is over ${maxBytes >> 20} MB once unzipped`);
+        if (e.message === 'OVER_RATIO') throw new Error(`${name}: suspicious compression ratio (over ${maxRatio}x)`);
+        throw new Error(`${name}: could not inflate (${e.message})`);
+      }
     } else throw new Error(`${name}: compression method ${method} is not supported (use deflate or store)`);
     total += data.length;
     const path = cleanPath(name); if (!path) throw new Error(`zip entry has an unsafe path: ${JSON.stringify(name)}`);
