@@ -225,6 +225,7 @@ export const EN = {
   'Zip の中にファイルがありません': 'No files in the ZIP archive', 'Surge で処理中': 'Processing on Surge',
   'アップロードに失敗しました（ネットワーク）': 'Upload failed (network error)', 'フォルダか Zip をドロップ': 'Drop a folder or ZIP',
   'またはクリックしてフォルダを選択': 'or click to select a folder',
+  '空で作成しますか？': 'Create an empty project?',
 };
 export const ZH = {
   'プライマリにする': '设为主域名', '紐付け解除': '取消关联', '既存のサイトを紐付け': '关联现有站点', '同期する': '同步部署',
@@ -303,6 +304,7 @@ export const ZH = {
   'Zip の中にファイルがありません': 'ZIP 压缩包中没有文件', 'Surge で処理中': '正在 Surge 上处理',
   'アップロードに失敗しました（ネットワーク）': '上传失败（网络错误）', 'フォルダか Zip をドロップ': '拖放文件夹或 ZIP 文件',
   'またはクリックしてフォルダを選択': '或点击选择文件夹',
+  '空で作成しますか？': '要创建空项目吗？',
 };
 export const lang = (() => {
   try { const v = localStorage.getItem('sg.lang'); if (['ja', 'en', 'zh-CN'].includes(v)) return v; } catch {}

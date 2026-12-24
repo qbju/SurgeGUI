@@ -392,19 +392,24 @@ function deployer(el, domainFixed, done) {
     ${domainFixed ? '' : `<div class="field"><label>ドメイン</label><div class="ig"><input class="input mono" id="dom" value="${esc(randName())}" spellcheck="false" autocapitalize="off"><span class="suf mono">.surge.sh</span></div></div>`}
     <div class="drop" id="drop"><b>フォルダか Zip をドロップ</b><span class="mute">またはクリックしてフォルダを選択</span>
       <input type="file" id="fi" webkitdirectory multiple hidden><input type="file" id="zi" accept=".zip,application/zip,application/x-zip-compressed" hidden></div>
-    <div style="margin-top:8px;text-align:center"><button class="btn sm" id="zb">Zip を選択</button></div>
+    <div style="margin-top:8px;text-align:center"><button class="btn sm" id="zb">Zip を選択</button>${domainFixed ? '' : ' <button class="btn sm pri" id="go">続行</button>'}</div>
     <div id="st" style="margin-top:16px"></div>`;
   const drop = el.querySelector('#drop'), fi = el.querySelector('#fi'), zi = el.querySelector('#zi'), st = el.querySelector('#st');
   const key = domainFixed || '';
+  const targetDomain = () => {
+    let domain = domainFixed || el.querySelector('#dom').value.trim().toLowerCase();
+    if (!domainFixed) domain = domain.includes('.') ? domain : domain + '.surge.sh';
+    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) { toast('ドメインが正しくありません'); return null; }
+    return domain;
+  };
   const run = async files => {
     if (files?.length) {
       try { files = await expandZip(files); } catch (e) { st.innerHTML = `<div class="card pad" style="border-color:var(--err)"><span class="badge err">失敗</span> <span>${esc(e.message)}</span></div>`; fi.value = zi.value = ''; return; }
       held.set(key, files);
     } else files = held.get(key);
     if (!files?.length) return;
-    let domain = domainFixed || el.querySelector('#dom').value.trim().toLowerCase();
-    if (!domainFixed) domain = domain.includes('.') ? domain : domain + '.surge.sh';
-    if (!/^[a-z0-9.-]+\.[a-z]{2,}$/.test(domain)) return toast('ドメインが正しくありません');
+    const domain = targetDomain();
+    if (!domain) return;
     drop.style.pointerEvents = 'none'; drop.style.opacity = .5;
     st.innerHTML = `<div class="row" style="margin-bottom:8px"><span class="spin"></span><span id="sx">準備中</span></div><div class="prog"><i id="pg"></i></div><div class="log" id="lg" hidden></div>`;
     const sx = st.querySelector('#sx'), pg = st.querySelector('#pg'), lg = st.querySelector('#lg');
@@ -435,6 +440,12 @@ function deployer(el, domainFixed, done) {
   fi.onchange = () => fi.files.length && run(fromInput(fi.files));
   el.querySelector('#zb').onclick = () => zi.click();
   zi.onchange = () => zi.files.length && run([{ path: zi.files[0].name, file: zi.files[0] }]);
+  if (!domainFixed) el.querySelector('#go').onclick = async () => {
+    if (held.get(key)?.length) return run();
+    if (!targetDomain()) return;
+    if (!await emptyDlg()) return;
+    run([{ path: 'index.html', file: new Blob([''], { type: 'text/html' }) }]);
+  };
   drop.ondragover = e => { e.preventDefault(); drop.classList.add('hot'); };
   drop.ondragleave = () => drop.classList.remove('hot');
   drop.ondrop = async e => { e.preventDefault(); drop.classList.remove('hot'); run(await collect(e.dataTransfer)); };
@@ -1087,6 +1098,17 @@ async function tabDomains(el, d) {
       tabDomains(el, d);
     } catch (er) { as.innerHTML = `<span class="badge err">失敗</span> ${esc(er.message)}`; el.querySelector('#ab').disabled = false; }
   };
+}
+
+function emptyDlg() {
+  return new Promise(res => {
+    const dl = document.createElement('dialog');
+    dl.innerHTML = `<form method="dialog"><div class="body"><p style="margin:0">空で作成しますか？</p></div>
+      <div class="foot"><button class="btn" value="no">キャンセル</button><button class="btn pri" value="yes">作成</button></div></form>`;
+    document.body.append(dl);
+    dl.onclose = () => { res(dl.returnValue === 'yes'); dl.remove(); };
+    dl.showModal();
+  });
 }
 
 // ----- settings -----
