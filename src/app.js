@@ -27,12 +27,13 @@ const legacyLocalState = () => {
 async function saveRemoteState() {
   if (stateMode !== 'remote' || !store.auth) return;
   try {
-    await fetch(API + '/api/state', {
+    const r = await fetch(API + '/api/state', {
       method: 'PUT',
       headers: { 'content-type': 'application/json', authorization: 'Basic ' + btoa('token:' + store.auth.token) },
       body: JSON.stringify(remoteState),
     });
-  } catch {}
+    if (!r.ok) throw new Error(r.status);
+  } catch { toast('設定を保存できませんでした'); }
 }
 async function ensureState() {
   const a = store.auth;
@@ -46,17 +47,19 @@ async function ensureState() {
       if (j?.stored) {
         stateMode = 'remote';
         remoteState = { aliases: j.state?.aliases || {}, links: j.state?.links || {} };
-        if (!Object.keys(remoteState.aliases).length && !Object.keys(remoteState.links).length) {
+        if (!localStorage.getItem('sg.migrated') && !Object.keys(remoteState.aliases).length && !Object.keys(remoteState.links).length) {
           const leg = legacyLocalState();
           if (Object.keys(leg.aliases).length || Object.keys(leg.links).length) {
             remoteState = leg;
             await saveRemoteState();
           }
         }
+        localStorage.setItem('sg.migrated', '1');
         return;
       }
     }
-  } catch {}
+    if (!r.ok && r.status !== 501) stateLoadedFor = null; // try again on the next view
+  } catch { stateLoadedFor = null; }
   stateMode = 'local';
 }
 const store = {
@@ -442,7 +445,10 @@ function deployer(el, domainFixed, done) {
   zi.onchange = () => zi.files.length && run([{ path: zi.files[0].name, file: zi.files[0] }]);
   if (!domainFixed) el.querySelector('#go').onclick = async () => {
     if (held.get(key)?.length) return run();
-    if (!targetDomain()) return;
+    const domain = targetDomain();
+    if (!domain) return;
+    try { if ((await api('/list?limit=200')).some(p => p.domain === domain)) return toast('このドメインには既にサイトがあります'); }
+    catch (e) { return toast(e.message); }
     if (!await emptyDlg()) return;
     run([{ path: 'index.html', file: new Blob([''], { type: 'text/html' }) }]);
   };
@@ -634,6 +640,7 @@ async function tabFiles(el, d) {
   const draft = drafts.get(d);
   const F = draft && draft.link === (link ? link.repo + '#' + link.branch : '') ? draft.F : new Map();
   let headSha = F.size ? draft.headSha : null;
+  let baseRev = F.size ? draft.baseRev : null;
   if (F.size) {} else if (link) {
     const ref = await gh(`/repos/${link.repo}/git/ref/heads/${encodeURIComponent(link.branch)}`);
     headSha = ref.object.sha;
@@ -643,10 +650,14 @@ async function tabFiles(el, d) {
     const rev = await currentRev(d);
     if (!rev) { el.innerHTML = '<div class="card empty"><h2>ファイルがありません</h2><p>先にデプロイしてください。</p></div>'; return; }
     const st = el.querySelector('.mute');
+    baseRev = String(rev);
     const buf = await pullRev(d, rev, (g, t) => { if (st) st.textContent = `ファイルを読み込み中 ${fmtSize(g)}${t ? ' / ' + fmtSize(t) : ''}`; });
     for (const f of untar(buf)) if (f.path && f.path !== 'CNAME') F.set(f.path, { data: f.data, size: f.data.length });
   }
   let cur = null, q = '';
+  const enc = new TextEncoder();
+  const bytesOf = f => f.text !== undefined && f.text !== f.orig ? enc.encode(f.text) : f.data;
+  const utf8 = data => { try { return new TextDecoder('utf-8', { fatal: true, ignoreBOM: true }).decode(data); } catch { return null; } };
   const changed = f => f.del || f.isNew || f.up || (f.text !== undefined && f.text !== f.orig);
   const dirty = () => [...F.entries()].filter(([, f]) => changed(f));
   el.innerHTML = `
@@ -664,7 +675,7 @@ async function tabFiles(el, d) {
   const tree = el.querySelector('#tree'), ed = el.querySelector('#ed'), save = el.querySelector('#save'), fb = el.querySelector('.fb');
   const refresh = () => {
     const ch = dirty(); save.disabled = !ch.length;
-    if (ch.length) drafts.set(d, { F, headSha, link: link ? link.repo + '#' + link.branch : '' }); else drafts.delete(d);
+    if (ch.length) drafts.set(d, { F, headSha, baseRev, link: link ? link.repo + '#' + link.branch : '' }); else drafts.delete(d);
     save.textContent = (link ? 'コミット' : '公開') + (ch.length ? ` (${ch.length})` : '');
     el.querySelector('#cnt').textContent = `${[...F.values()].filter(f => !f.del).length} ファイル`;
   };
@@ -695,13 +706,13 @@ async function tabFiles(el, d) {
     const size = f.text !== undefined ? new TextEncoder().encode(f.text).length : f.data.length;
     const head = `<div class="eh"><button class="btn sm fb-back" id="bk">←</button><span class="mono trunc" style="flex:1">${esc(p)}</span><span class="mute" style="font-size:12px">${fmtSize(size)}</span>
       <button class="btn sm" id="fdl" title="ダウンロード">↓</button>${!f.del && fmtParser(p) ? '<button class="btn sm" id="fmt">整形</button>' : ''}${f.del ? '<button class="btn sm" id="ud">元に戻す</button>' : '<button class="btn sm dng" id="rm">削除</button>'}</div>`;
-    const asText = isText(p, f.data) && !(IMG_EXT.test(p) && !p.endsWith('.svg'));
+    const asText = isText(p, f.data) && !(IMG_EXT.test(p) && !p.endsWith('.svg')) && (f.text !== undefined || utf8(f.data) !== null);
     if (!asText && IMG_EXT.test(p)) {
       const url = URL.createObjectURL(new Blob([f.data]));
       ed.innerHTML = head + `<div class="empty"><img src="${url}" style="max-width:100%;max-height:60vh;border-radius:6px"></div>`;
       const img = ed.querySelector('img'); img.onload = img.onerror = () => URL.revokeObjectURL(url);
     } else if (asText) {
-      if (f.text === undefined) { f.orig = new TextDecoder().decode(f.data); f.text = f.orig; }
+      if (f.text === undefined) { f.orig = utf8(f.data); f.text = f.orig; }
       ed.innerHTML = head + `<textarea class="code-ed" spellcheck="false" autocapitalize="off" autocomplete="off"></textarea>`;
       const ta = ed.querySelector('textarea'); ta.value = f.text; ta.readOnly = !!f.del;
       ta.oninput = () => { f.text = ta.value; drawTreeSoon(); };
@@ -712,7 +723,7 @@ async function tabFiles(el, d) {
       };
     } else ed.innerHTML = head + `<div class="empty mute">プレビューできないファイルです</div>`;
     ed.querySelector('#fdl').onclick = () => {
-      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([f.text !== undefined ? f.text : f.data]));
+      const a = document.createElement('a'); a.href = URL.createObjectURL(new Blob([bytesOf(f)]));
       a.download = p.split('/').pop(); document.body.appendChild(a); a.click(); a.remove(); setTimeout(() => URL.revokeObjectURL(a.href), 10000);
     };
     ed.querySelector('#fmt')?.addEventListener('click', async ev => {
@@ -754,7 +765,6 @@ async function tabFiles(el, d) {
   ftEl.addEventListener('drop', async e => { e.preventDefault(); ftEl.classList.remove('drop'); addFiles(await collect(e.dataTransfer)); });
   save.onclick = async () => {
     const ch = dirty(); if (!ch.length) return;
-    const enc = new TextEncoder();
     if (link) {
       const msg = prompt('コミットメッセージ', ch.length === 1 ? `Update ${ch[0][0]}` : `Update ${ch.length} files`); if (!msg) return;
       save.disabled = true; save.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
@@ -764,7 +774,7 @@ async function tabFiles(el, d) {
         const worker = async () => { for (let i; (i = next++) < ch.length;) {
           const [p, f] = ch[i];
           if (f.del) { items[i] = f.isNew ? null : { path: p, mode: '100644', type: 'blob', sha: null }; continue; }
-          const b = await gh(`/repos/${link.repo}/git/blobs`, { method: 'POST', body: { content: bytesToB64(f.text !== undefined ? enc.encode(f.text) : f.data), encoding: 'base64' } });
+          const b = await gh(`/repos/${link.repo}/git/blobs`, { method: 'POST', body: { content: bytesToB64(bytesOf(f)), encoding: 'base64' } });
           items[i] = { path: p, mode: '100644', type: 'blob', sha: b.sha };
         } };
         await Promise.all(Array.from({ length: Math.min(4, ch.length) }, worker));
@@ -782,7 +792,8 @@ async function tabFiles(el, d) {
       if (!confirm(`${ch.length} 件の変更を ${d} に公開しますか？`)) return;
       save.disabled = true; save.innerHTML = '<span class="spin" style="width:12px;height:12px"></span>';
       try {
-        const files = [...F.entries()].filter(([, f]) => !f.del).map(([p, f]) => ({ path: p, file: new Blob([f.text !== undefined ? enc.encode(f.text) : f.data]) }));
+        const files = [...F.entries()].filter(([, f]) => !f.del).map(([p, f]) => ({ path: p, file: new Blob([bytesOf(f)]) }));
+        if (String(await currentRev(d)) !== baseRev && !confirm('公開中のサイトが更新されています。上書きしますか？')) throw new Error('中止しました');
         await publish(d, files);
         const al = store.aliases(d);
         if (al.length) { const rev = await currentRev(d); for (const x of al) await copyOrPublish(d, rev, x); }
@@ -924,6 +935,7 @@ async function tabGit(el, d, opts = {}) {
       const ls = await gh(`/repos/${f.repo.value}/contents/${root === '.' ? '' : root.split('/').map(encodeURIComponent).join('/')}?ref=${encodeURIComponent(f.branch.value)}`);
       if (t !== detTok) return;
       const names = new Set(ls.map(x => x.name)); let hit = PRESETS.find(p => p.detect?.some(n => !n.includes('/') && names.has(n)));
+      if (hit?.id === 'jekyll' && names.has('scaffolds')) hit = PRESETS.find(p => p.id === 'hexo');
       // Nested markers (docs/.vitepress) need a look inside the first folder.
       for (const p of hit ? [] : PRESETS.filter(p => p.detect?.some(n => n.includes('/') && names.has(n.split('/')[0])))) {
         const n = p.detect.find(n => n.includes('/')), [dir, sub] = [n.slice(0, n.lastIndexOf('/')), n.slice(n.lastIndexOf('/') + 1)];
@@ -1150,7 +1162,7 @@ async function tabSettings(el, d) {
   el.querySelector('#bust').onclick = async () => { try { await api(`/${d}/cache`, { method: 'DELETE' }); toast('キャッシュを削除しました'); } catch (e) { toast(e.message); } };
   el.querySelector('#td').onclick = async () => {
     if (!await confirmDlg('プロジェクトを削除', 'すべてのリビジョンが削除されます。', d, '削除する')) return;
-    try { await api(`/${d}`, { method: 'DELETE' }); store.link(d, null); toast('削除しました'); go('/'); } catch (e) { toast(e.message); }
+    try { await api(`/${d}`, { method: 'DELETE' }); await store.link(d, null); await store.aliases(d, []); toast('削除しました'); go('/'); } catch (e) { toast(e.message); }
   };
   proFeatures(el.querySelector('#pro'), d);
   configCard(el.querySelector('#cfg'), d);
@@ -1208,10 +1220,12 @@ async function proFeatures(box, d) {
 // ----- account -----
 async function viewAccount() {
   shell('<div class="skel" style="width:30%"></div>', '<b>アカウント</b>');
+  const main = document.getElementById('main');
   const [a, pl, sub] = await Promise.all([api('/account'), api('/plans').catch(() => null), api('/subscription').catch(() => null)]);
   const plans = pl?.list || [];
   const money = p => +p.amount ? `$${(+p.amount / 100).toFixed(0)}<span class="mute" style="font-size:13px;font-weight:400"> / 月</span>` : '無料';
-  document.getElementById('main').innerHTML = `
+  if (!main.isConnected) return;
+  main.innerHTML = `
     <div class="head"><h1>アカウント</h1></div>
     <div class="card sect"><div class="body"><dl class="kv">
       <dt>メール</dt><dd>${esc(a.email)} ${a.email_verified_at ? '<span class="badge ok">確認済み</span>' : '<span class="badge">未確認</span> <button class="btn sm" id="vr">確認メールを再送</button>'}</dd>
@@ -1297,9 +1311,11 @@ function viewMcp() {
 }
 async function viewTokens() {
   shell('<div class="skel" style="width:30%"></div>', '<b>トークン</b>');
+  const main = document.getElementById('main');
   const draw = async () => {
     const list = await api('/tokens');
-    document.getElementById('main').innerHTML = `
+    if (!main.isConnected) return;
+    main.innerHTML = `
       <div class="head"><h1>トークン</h1><span class="sp"></span><button class="btn pri" id="nt">トークンを作成</button></div>
       <div id="nv"></div>
       <div class="card" style="overflow:hidden"><table><thead><tr><th>名前</th><th class="hide-s">ID</th><th class="hide-s">作成</th><th></th></tr></thead><tbody>

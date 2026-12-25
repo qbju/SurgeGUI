@@ -116,7 +116,7 @@ function S(token) {
     if (body !== undefined) { init.body = JSON.stringify(body); init.headers['content-type'] = 'application/json'; }
     const r = await fetch(UPSTREAM + path, init);
     const t = await r.text(); let j = null; try { j = t ? JSON.parse(t) : null; } catch {}
-    if (!r.ok) throw new Error(r.headers.get('reason') || j?.messages?.[0] || j?.message || `${method} ${path} failed (${r.status})`);
+    if (!r.ok) throw Object.assign(new Error(r.headers.get('reason') || j?.messages?.[0] || j?.message || `${method} ${path} failed (${r.status})`), { status: r.status });
     return j ?? (t || { ok: true });
   };
   return { api, base };
@@ -154,7 +154,14 @@ async function call(name, a, token) {
       const seen = new Map(); for (const f of files) seen.set(f.path, f); files = [...seen.values()];
       if (!files.length) throw new Error('Nothing to deploy: send files [{path, content}] or zip_base64');
       if (a.keep_existing) {
-        let old = []; try { old = await pull(await liveRev()); } catch {}
+        // Never fall back to an empty base: that would replace the whole site with only the new files.
+        let rev = null, old = [];
+        try { rev = await liveRev(); }
+        catch (e) {
+          const exists = (await api('/list?limit=200')).some(p => p.domain === d);
+          if (exists || !(e.status === 404 || e.message === 'No deploys on this site')) throw new Error(`keep_existing: could not read the live revision, nothing was deployed (${e.message}). For a brand new site, omit keep_existing.`);
+        }
+        if (rev) old = await pull(rev);
         const set = new Set(files.map(f => f.path)); files = [...old.filter(f => !set.has(f.path) && f.path !== 'CNAME'), ...files];
       }
       if (files.length > 1000) throw new Error('Too many files for one MCP deploy (max 1000)');
@@ -184,7 +191,7 @@ async function call(name, a, token) {
     case 'issue_certificate': await api(`/${d}/encrypt`, { method: 'PUT', headers: { accept: 'application/x-ndjson' } }); return { ok: true, domain: d, note: 'Issuing started; check domain_status in a minute.' };
     case 'dns_list': return api(`/${d}/dns`);
     case 'dns_add': { const body = { type: String(a.type).toUpperCase(), name: a.name, value: a.value }; if (a.priority != null) body.priority = a.priority; return api(`/${d}/dns`, { method: 'POST', body }); }
-    case 'dns_remove': await api(`/${d}/dns/${encodeURIComponent(a.id)}`, { method: 'DELETE' }); return { ok: true, domain: d, removed: a.id };
+    case 'dns_remove': if (!/^(?!\.{1,2}$)./.test(String(a.id ?? ''))) throw new Error('Invalid DNS record id'); await api(`/${d}/dns/${encodeURIComponent(a.id)}`, { method: 'DELETE' }); return { ok: true, domain: d, removed: a.id };
     case 'audit': {
       const [x, live] = await Promise.all([api(`/${d}/audit`), liveRev().catch(() => null)]);
       const nodes = Object.entries(x || {}).map(([node, v]) => ({ node, rev: v?.rev != null ? String(v.rev) : null, files: v?.publicFileCount, cert: v?.cert?.subject?.CN }));

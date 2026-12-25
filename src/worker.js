@@ -186,7 +186,9 @@ async function stateApi(req, env) {
   if (!id) return Response.json({ messages: ['unauthorized'] }, { status: 401, headers: { 'cache-control': 'no-store' } });
   const key = `acct:${id}`;
   if (req.method === 'GET') {
-    const data = await env.STATE.get(key, 'json').catch(() => null);
+    let data;
+    try { data = await env.STATE.get(key, 'json'); }
+    catch { return Response.json({ messages: ['state unavailable'] }, { status: 503, headers: { 'cache-control': 'no-store' } }); }
     return Response.json({ stored: true, state: data || { aliases: {}, links: {} } }, { headers: { 'cache-control': 'no-store' } });
   }
   let body; try { body = await req.json(); } catch { return Response.json({ messages: ['bad request'] }, { status: 400 }); }

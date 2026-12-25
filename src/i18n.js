@@ -1,6 +1,9 @@
 // i18n: Japanese is the source language. In English mode the DOM (text, placeholder, title, aria-label)
 // and native dialogs are translated from this table. Keys may contain {} for dynamic parts.
 export const EN = {
+  "設定を保存できませんでした": "Could not save your settings",
+  "公開中のサイトが更新されています。上書きしますか？": "The live site has changed. Overwrite it?",
+  "このドメインには既にサイトがあります": "This domain already has a site",
   "プライマリにする": "Make primary",
   "紐付け解除": "Unlink",
   "既存のサイトを紐付け": "Link an existing site",
@@ -228,6 +231,9 @@ export const EN = {
   '空で作成しますか？': 'Create an empty project?',
 };
 export const ZH = {
+  "設定を保存できませんでした": "无法保存设置",
+  "公開中のサイトが更新されています。上書きしますか？": "线上网站已有更新。要覆盖吗？",
+  "このドメインには既にサイトがあります": "该域名已有网站",
   'プライマリにする': '设为主域名', '紐付け解除': '取消关联', '既存のサイトを紐付け': '关联现有站点', '同期する': '同步部署',
   '紐付け': '关联', '紐付けました': '已关联', '紐付けました（GitHub からのデプロイにも反映）': '已关联（也已同步到 GitHub 部署）',
   '{} の紐付けを解除しますか？（Surge 上のサイトは削除されません）': '确定取消关联 {} 吗？（Surge 上的站点不会被删除。）',

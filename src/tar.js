@@ -83,6 +83,15 @@ async function inflateCapped(comp, cap, ratioCap = Infinity) {
   return out;
 }
 
+// Without the UTF-8 flag, Japanese Windows zips store names as Shift_JIS. Try UTF-8 first (many tools omit the flag).
+function zipName(bytes, flags) {
+  if (!(flags & 0x800)) {
+    try { return new TextDecoder('utf-8', { fatal: true }).decode(bytes); } catch {}
+    try { return new TextDecoder('shift_jis', { fatal: true }).decode(bytes); } catch {}
+  }
+  return new TextDecoder().decode(bytes);
+}
+
 // Minimal zip reader (store + deflate) via the central directory. Sizes are counted from the real output, never trusted from headers.
 // Strips one top folder shared by every entry (e.g. dist/). Throws on encryption, zip64, unsafe paths, or totals over maxBytes / maxFiles.
 export async function unzip(u8, { maxBytes = 20 * 1024 * 1024, maxFiles = 1000, maxRatio = 200, ratioMinBytes = 64 * 1024 } = {}) {
@@ -99,7 +108,7 @@ export async function unzip(u8, { maxBytes = 20 * 1024 * 1024, maxFiles = 1000, 
     if (dv.getUint32(off, true) !== 0x02014b50) throw new Error('zip central directory is corrupt');
     const flags = dv.getUint16(off + 8, true), method = dv.getUint16(off + 10, true), csize = dv.getUint32(off + 20, true), usize = dv.getUint32(off + 24, true);
     const nl = dv.getUint16(off + 28, true), xl = dv.getUint16(off + 30, true), cl = dv.getUint16(off + 32, true), lho = dv.getUint32(off + 42, true);
-    need(off + 46, nl); const name = dec.decode(u8.subarray(off + 46, off + 46 + nl)); off += 46 + nl + xl + cl;
+    need(off + 46, nl); const name = zipName(u8.subarray(off + 46, off + 46 + nl), flags); off += 46 + nl + xl + cl;
     if (name.endsWith('/') || /(^|\/)__MACOSX\//.test(name) || /(^|\/)\.DS_Store$/.test(name)) continue;
     if (flags & 1) throw new Error(`${name}: encrypted zips are not supported`);
     if (csize === 0xffffffff || usize === 0xffffffff || lho === 0xffffffff) throw new Error('zip64 archives are not supported');
